@@ -1,0 +1,344 @@
+{
+  "name": "نبض بازار دلار و طلا (تحلیل + داشبورد)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "5d3508ec-38a9-5622-874d-f0756717ebc3",
+      "name": "هر ۱ دقیقه",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://call1.tgju.org/ajax.json",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "Mozilla/5.0"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 15000
+        }
+      },
+      "id": "18f8ee56-b217-52a1-b1da-50d3aa6b39e0",
+      "name": "دریافت قیمت از TGJU",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "jsCode": "// هر دقیقه: استخراج قیمت از TGJU، ذخیره تاریخچه ۲۴ ساعته و تحلیل قاعده‌محور\nconst raw = $input.first().json.current || {};\nconst num = x => (x === undefined || x === null || x === '') ? null : Number(String(x).split(',').join(''));\n\nconst ASSETS = [\n  ['dollar', 'price_dollar_rl', 'دلار آزاد', 'ریال'],\n  ['eur', 'price_eur', 'یورو', 'ریال'],\n  ['gold18', 'geram18', 'طلای ۱۸ عیار (گرم)', 'ریال'],\n  ['gold24', 'geram24', 'طلای ۲۴ عیار (گرم)', 'ریال'],\n  ['mesghal', 'mesghal', 'مثقال طلا', 'ریال'],\n  ['coin', 'sekee', 'سکه امامی', 'ریال'],\n  ['coinB', 'sekeb', 'سکه بهار آزادی', 'ریال'],\n  ['nim', 'nim', 'نیم سکه', 'ریال'],\n  ['rob', 'rob', 'ربع سکه', 'ریال'],\n  ['ounce', 'ons', 'انس جهانی طلا', 'دلار'],\n];\n\nconst now = Date.now();\nconst quotes = {};\nfor (const [k, src, title, unit] of ASSETS) {\n  const v = raw[src] || {};\n  const d = num(v.d);\n  quotes[k] = {\n    key: k, title, unit,\n    price: num(v.p), high: num(v.h), low: num(v.l),\n    dayChange: d === null ? null : (v.dt === 'low' ? -d : d),\n    dayChangePct: v.dp === undefined ? null : (v.dt === 'low' ? -Number(v.dp) : Number(v.dp)),\n    updatedAt: v.ts || null,\n  };\n}\n\n// تاریخچه در حافظه ورکفلو (حداکثر ۱۴۴۰ نقطه = ۲۴ ساعت)\nconst s = $getWorkflowStaticData('global');\nconst hist = Array.isArray(s.history) ? s.history : [];\nconst point = { t: now };\nfor (const k of Object.keys(quotes)) point[k] = quotes[k].price;\nif (quotes.dollar.price) hist.push(point);\ns.history = hist.slice(-1440);\nconst H = s.history;\n\n// ابزارهای آماری\nconst series = k => H.filter(p => typeof p[k] === 'number' && p[k] > 0).map(p => ({ t: p.t, v: p[k] }));\nconst pct = (a, b) => (a && b) ? (a / b - 1) * 100 : null;\nconst valueAgo = (ser, minutes) => {\n  const target = now - minutes * 60000;\n  let best = null;\n  for (const p of ser) { if (p.t <= target + 30000) best = p; else break; }\n  return best ? best.v : null;\n};\nconst mean = a => a.reduce((x, y) => x + y, 0) / a.length;\nconst sma = (ser, n) => ser.length >= n ? mean(ser.slice(-n).map(p => p.v)) : null;\nconst rsi = (ser, n = 14) => {\n  const vals = ser.map(p => p.v).filter((v, i, a) => i === 0 || v !== a[i - 1]); // فقط تغییرات واقعی\n  if (vals.length < n + 1) return null;\n  let up = 0, down = 0;\n  for (let i = vals.length - n; i < vals.length; i++) {\n    const d = vals[i] - vals[i - 1];\n    if (d > 0) up += d; else down -= d;\n  }\n  if (up + down === 0) return 50;\n  return 100 * up / (up + down);\n};\nconst volatility = (ser, n = 60) => {\n  const v = ser.slice(-(n + 1)).map(p => p.v);\n  if (v.length < 10) return null;\n  const r = [];\n  for (let i = 1; i < v.length; i++) r.push((v[i] / v[i - 1] - 1) * 100);\n  const m = mean(r);\n  return Math.sqrt(mean(r.map(x => (x - m) ** 2)));\n};\nconst round = (x, d = 2) => x === null || x === undefined || !isFinite(x) ? null : Math.round(x * 10 ** d) / 10 ** d;\n\nconst indicators = {};\nfor (const k of Object.keys(quotes)) {\n  const ser = series(k);\n  const price = quotes[k].price;\n  const s15 = sma(ser, 15), s60 = sma(ser, 60);\n  let trend = 'خنثی';\n  if (s15 && s60) {\n    if (price > s15 && s15 > s60) trend = 'صعودی';\n    else if (price < s15 && s15 < s60) trend = 'نزولی';\n  }\n  const vals = ser.map(p => p.v);\n  indicators[k] = {\n    chg5: round(pct(price, valueAgo(ser, 5))),\n    chg15: round(pct(price, valueAgo(ser, 15))),\n    chg60: round(pct(price, valueAgo(ser, 60))),\n    chg24h: round(pct(price, ser.length && now - ser[0].t > 23 * 3600000 ? valueAgo(ser, 1440) : null)),\n    sma15: round(s15, 0), sma60: round(s60, 0),\n    rsi: round(rsi(ser), 1),\n    vol60: round(volatility(ser), 3),\n    hi24: vals.length ? Math.max(...vals) : null,\n    lo24: vals.length ? Math.min(...vals) : null,\n    trend,\n    points: ser.length,\n  };\n}\n\n// تحلیل بین‌بازاری\nconst q = k => quotes[k].price;\nconst OZ = 31.1035;\nconst fairGold18 = (q('ounce') && q('dollar')) ? q('ounce') * q('dollar') / OZ * 0.75 : null;\nconst goldPremium = round(pct(q('gold18'), fairGold18));\nconst impliedDollar = (q('gold18') && q('ounce')) ? Math.round(q('gold18') / (q('ounce') * 0.75 / OZ)) : null;\n// وزن طلای خالص: سکه امامی ۸٫۱۳۳ گرم × ۰٫۹۰۰؛ نیم و ربع به نسبت\nconst coinGold = { coin: 8.133, coinB: 8.133, nim: 4.0665, rob: 2.03225 };\nconst bubbles = {};\nfor (const [k, g] of Object.entries(coinGold)) {\n  const intrinsic = q('gold18') ? q('gold18') * g * 0.9 / 0.75 : null;\n  bubbles[k] = { intrinsic: intrinsic ? Math.round(intrinsic) : null, bubblePct: round(pct(q(k), intrinsic)) };\n}\nconst eurUsd = round(q('eur') && q('dollar') ? q('eur') / q('dollar') : null, 4);\n\n// سیگنال‌ها\nconst fmt = x => (x > 0 ? '+' : '') + x.toLocaleString('fa-IR', { maximumFractionDigits: 2 }) + '٪';\nconst signals = [];\nconst add = (level, text) => signals.push({ level, text });\nconst I = indicators;\nconst ageMin = quotes.dollar.updatedAt ? (now - new Date(quotes.dollar.updatedAt.replace(' ', 'T') + '+03:30').getTime()) / 60000 : null;\nconst marketOpen = ageMin !== null && ageMin < 30;\nif (!marketOpen) add('info', 'آخرین نرخ دلار بیش از ۳۰ دقیقه پیش ثبت شده؛ احتمالاً بازار تعطیل یا کم‌معامله است.');\nfor (const [k, label] of [['dollar', 'دلار'], ['gold18', 'طلای ۱۸'], ['coin', 'سکه امامی'], ['ounce', 'انس جهانی']]) {\n  const x = I[k];\n  if (x.chg60 !== null && Math.abs(x.chg60) >= 0.5) add(x.chg60 > 0 ? 'up' : 'down', `${label} در یک ساعت اخیر ${fmt(x.chg60)} تغییر کرده است.`);\n  else if (x.chg15 !== null && Math.abs(x.chg15) >= 0.25) add(x.chg15 > 0 ? 'up' : 'down', `${label} در ۱۵ دقیقه اخیر ${fmt(x.chg15)} جابه‌جا شده است.`);\n  if (x.rsi !== null && x.rsi >= 70) add('warn', `RSI کوتاه‌مدت ${label} ${x.rsi.toLocaleString('fa-IR')} است؛ ناحیه اشباع خرید.`);\n  if (x.rsi !== null && x.rsi <= 30) add('warn', `RSI کوتاه‌مدت ${label} ${x.rsi.toLocaleString('fa-IR')} است؛ ناحیه اشباع فروش.`);\n}\nif (I.dollar.chg60 !== null && I.gold18.chg60 !== null && Math.sign(I.dollar.chg60) !== Math.sign(I.gold18.chg60) && Math.abs(I.dollar.chg60 - I.gold18.chg60) > 0.4)\n  add('warn', `واگرایی: دلار ${fmt(I.dollar.chg60)} و طلای ۱۸ ${fmt(I.gold18.chg60)} در یک ساعت اخیر؛ معمولاً یکی به سمت دیگری برمی‌گردد.`);\nif (goldPremium !== null) {\n  if (goldPremium > 2) add('warn', `طلای داخلی ${fmt(goldPremium)} گران‌تر از ارزش انس × دلار است؛ بازار انتظار رشد دلار را قیمت کرده است.`);\n  else if (goldPremium < -2) add('warn', `طلای داخلی ${fmt(goldPremium)} ارزان‌تر از ارزش انس × دلار است؛ احتمال جبران قیمت طلا.`);\n  else add('info', `طلای ۱۸ عیار با ارزش انس × دلار هم‌خوان است (اختلاف ${fmt(goldPremium)}).`);\n}\nconst cb = bubbles.coin.bubblePct;\nif (cb !== null) {\n  if (cb > 10) add('warn', `حباب سکه امامی ${fmt(cb)} است؛ بالاتر از محدوده معمول.`);\n  else if (cb < 3) add('info', `حباب سکه امامی کم است (${fmt(cb)}).`);\n  else add('info', `حباب سکه امامی ${fmt(cb)} است.`);\n}\n\n// شاخص حال بازار (-۱۰۰ تا +۱۰۰) بر پایه تغییرات ۶۰ دقیقه و RSI\nconst comp = [];\nfor (const k of ['dollar', 'gold18', 'coin']) {\n  if (I[k].chg60 !== null) comp.push(Math.max(-1, Math.min(1, I[k].chg60 / 1.5)));\n  if (I[k].rsi !== null) comp.push((I[k].rsi - 50) / 50);\n}\nconst mood = comp.length ? Math.round(mean(comp) * 100) : 0;\nconst moodLabel = mood > 40 ? 'صعودی قوی' : mood > 12 ? 'صعودی' : mood < -40 ? 'نزولی قوی' : mood < -12 ? 'نزولی' : 'متعادل';\n\nconst latest = {\n  fetchedAt: new Date(now).toISOString(),\n  marketOpen,\n  quotes, indicators,\n  cross: { fairGold18: fairGold18 ? Math.round(fairGold18) : null, goldPremium, impliedDollar, bubbles, eurUsd },\n  signals, mood, moodLabel,\n};\ns.latest = latest;\n\n// هر ۱۵ دقیقه (یا اگر هنوز تحلیل هوش مصنوعی نداریم) یک تحلیل متنی گرفته می‌شود\nconst ai = s.ai || null;\nconst needAI = !ai || (now - ai.at) >= 15 * 60000 - 20000;\nreturn [{ json: { needAI, latest } }];\n"
+      },
+      "id": "e0aebff8-a413-5c11-8bc5-24e4c722d212",
+      "name": "تحلیل و ذخیره تاریخچه",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.needAI }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "95ecef7e-a0a9-5ca4-b8db-328ad17743fe",
+      "name": "وقت تحلیل AI؟",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ (() => {\n  const L = $json.latest;\n  const T = r => r === null || r === undefined ? null : Math.round(r / 10);\n  const quotes = Object.fromEntries(Object.entries(L.quotes).map(([k, v]) => [k, { title: v.title, price: v.unit === 'ریال' ? T(v.price) : v.price, unit: v.unit === 'ریال' ? 'تومان' : v.unit, dayChangePct: v.dayChangePct }]));\n  const indicators = Object.fromEntries(Object.entries(L.indicators).map(([k, i]) => [k, { chg5: i.chg5, chg15: i.chg15, chg60: i.chg60, chg24h: i.chg24h, rsi: i.rsi, vol60: i.vol60, trend: i.trend }]));\n  const c = L.cross;\n  const cross = { goldPremiumPct: c.goldPremium, impliedDollarToman: T(c.impliedDollar), eurUsd: c.eurUsd, bubblePct: Object.fromEntries(Object.entries(c.bubbles).map(([k, b]) => [k, b.bubblePct])) };\n  return JSON.stringify({\n    model: 'gpt-4.1-mini',\n    temperature: 0.4,\n    max_tokens: 500,\n    messages: [\n      { role: 'system', content: 'تو تحلیلگر بازار ارز و طلای ایران هستی. فقط بر پایه داده‌های داده‌شده، به فارسی روان و کوتاه بنویس. خروجی: ۳ تا ۵ بند کوتاه، هر بند در یک خط و با «• » شروع شود، حداکثر ۱۲۰ کلمه. به روند کوتاه‌مدت، رابطه دلار با طلا و انس، حباب سکه و نشانه‌های هشدار اشاره کن. توصیه خرید یا فروش نده و پیش‌بینی قطعی نکن. قیمت‌ها از قبل به تومان (یا دلار برای انس) داده شده‌اند؛ آن‌ها را دوباره تبدیل نکن و فقط گرد کن، مثلاً «۲۶۶٫۵ میلیون تومان» یا «۲۷۰ هزار تومان». فیلدهای Pct و chg درصد هستند؛ در متن درصد را با علامت ٪ بنویس و نام فیلدها را ننویس.' },\n      { role: 'user', content: JSON.stringify({ quotes, indicators, cross, signals: L.signals.map(s => s.text), mood: L.mood, marketOpen: L.marketOpen }) }\n    ]\n  });\n})() }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "f80333f1-a80c-5d2f-8e7b-c5e2761ef0ee",
+      "name": "تحلیل متنی با OpenAI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        -100
+      ],
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "// ذخیره متن تحلیل هوش مصنوعی برای داشبورد\nconst s = $getWorkflowStaticData('global');\nconst text = $input.first().json.choices?.[0]?.message?.content?.trim().split(' Pct').join('٪').split('Pct').join('٪');\nif (text) s.ai = { at: Date.now(), text, model: $input.first().json.model || 'gpt-4.1-mini' };\nreturn [{ json: { saved: Boolean(text) } }];\n"
+      },
+      "id": "a352531b-67d9-57eb-8e22-6ed635e120f8",
+      "name": "ذخیره تحلیل AI",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "market-pulse-data",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "29829d3f-5411-5890-9b3d-01dfdae584b0",
+      "name": "API داده داشبورد",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "4af5c9a8-578e-579e-9835-506ee5f81858"
+    },
+    {
+      "parameters": {
+        "jsCode": "// پاسخ API داشبورد: آخرین تحلیل + تاریخچه فشرده\nconst s = $getWorkflowStaticData('global');\nconst keys = ['dollar', 'eur', 'gold18', 'mesghal', 'coin', 'ounce'];\nconst H = Array.isArray(s.history) ? s.history : [];\nconst history = { t: H.map(p => p.t) };\nfor (const k of keys) history[k] = H.map(p => p[k] ?? null);\nreturn [{ json: { ok: Boolean(s.latest), latest: s.latest || null, ai: s.ai || null, history } }];\n"
+      },
+      "id": "9970b395-dcba-5e10-9df9-b6946af2edc5",
+      "name": "آماده‌سازی پاسخ",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Access-Control-Allow-Origin",
+                "value": "*"
+              },
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      },
+      "id": "2339ca12-3946-50b2-8102-1854fe350ef8",
+      "name": "پاسخ JSON",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "market-pulse",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "514c6ad0-61c6-5022-8018-8ce738a350d6",
+      "name": "صفحه داشبورد",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        520
+      ],
+      "webhookId": "79341c90-00f6-5d68-a458-83df39629e7f"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "<!doctype html>\n<html lang=\"fa\" dir=\"rtl\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">\n<meta name=\"robots\" content=\"noindex\">\n<title>نبض بازار دلار و طلا</title>\n<link rel=\"preconnect\" href=\"https://fonts.googleapis.com\">\n<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700;800&display=swap\">\n<style>\n:root{\n  --bg:#F4F5F7; --surface:#FFFFFF; --surface-2:#F0F2F5; --ink:#14161A; --ink-2:#454A54; --muted:#7A808B; --line:#E3E6EA;\n  --series:#2563EB; --series-soft:rgba(37,99,235,.10);\n  --up:#0E8A4F; --up-soft:#E3F5EB; --down:#C8312F; --down-soft:#FBE7E6; --warn:#B26A00; --warn-soft:#FFF2DC; --info:#3D5A80; --info-soft:#E8EEF6;\n  --accent:#C9A227;\n}\n@media (prefers-color-scheme: dark){\n  :root:not([data-theme=\"light\"]){\n    --bg:#0E1014; --surface:#171A20; --surface-2:#1E222A; --ink:#ECEEF1; --ink-2:#B9BEC7; --muted:#858B96; --line:#2A2F38;\n    --series:#6EA1FF; --series-soft:rgba(110,161,255,.14);\n    --up:#3FCB83; --up-soft:rgba(63,203,131,.13); --down:#FF6B66; --down-soft:rgba(255,107,102,.13); --warn:#F2B14A; --warn-soft:rgba(242,177,74,.13); --info:#8FB2E6; --info-soft:rgba(143,178,230,.12);\n    --accent:#E5C04A;\n  }\n}\n*{box-sizing:border-box}\nhtml,body{margin:0}\nbody{background:var(--bg);color:var(--ink);font-family:Vazirmatn,Tahoma,sans-serif;font-size:15px;line-height:1.7;-webkit-font-smoothing:antialiased}\n.wrap{max-width:1200px;margin:0 auto;padding:20px 16px 40px}\nheader{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}\nh1{font-size:22px;font-weight:800;margin:0;display:flex;align-items:center;gap:10px}\nh1 .dot{width:10px;height:10px;border-radius:50%;background:var(--up);box-shadow:0 0 0 4px var(--up-soft)}\nh1 .dot.off{background:var(--muted);box-shadow:0 0 0 4px var(--surface-2)}\n.meta{color:var(--muted);font-size:13px}\nh2{font-size:15px;font-weight:700;margin:0 0 10px;color:var(--ink-2)}\n.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px}\n.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-bottom:16px}\n.kpi .t{color:var(--muted);font-size:13px}\n.kpi .v{font-size:22px;font-weight:800;letter-spacing:-.2px;margin:2px 0}\n.kpi .v small{font-size:12px;font-weight:500;color:var(--muted);margin-inline-start:4px}\n.chg{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;font-weight:700;padding:1px 8px;border-radius:999px}\n.chg.up{color:var(--up);background:var(--up-soft)} .chg.down{color:var(--down);background:var(--down-soft)} .chg.flat{color:var(--muted);background:var(--surface-2)}\n.kpi .sub{font-size:12px;color:var(--muted);margin-top:6px;display:flex;gap:10px;flex-wrap:wrap}\n.grid2{display:grid;grid-template-columns:1.1fr .9fr;gap:12px;margin-bottom:16px}\n@media (max-width:860px){.grid2{grid-template-columns:1fr}}\n.mood{display:flex;align-items:center;gap:16px}\n.gauge{flex:1}\n.gbar{position:relative;height:10px;border-radius:999px;background:linear-gradient(to left,var(--up),var(--surface-2) 50%,var(--down))}\n.gbar i{position:absolute;top:-5px;width:4px;height:20px;border-radius:2px;background:var(--ink);transform:translateX(50%)}\n.glab{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);margin-top:4px}\n.moodv{font-size:26px;font-weight:800;min-width:110px}\n.signals{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}\n.signals li{display:flex;gap:10px;align-items:flex-start;font-size:14px;padding:8px 10px;border-radius:10px;background:var(--surface-2)}\n.signals li b{flex:none;font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:999px;margin-top:2px}\n.lv-up b{color:var(--up);background:var(--up-soft)} .lv-down b{color:var(--down);background:var(--down-soft)} .lv-warn b{color:var(--warn);background:var(--warn-soft)} .lv-info b{color:var(--info);background:var(--info-soft)}\n.ai{white-space:pre-line;font-size:14.5px;color:var(--ink)}\n.ai-meta{font-size:12px;color:var(--muted);margin-top:10px}\n.cross{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin-top:4px}\n.cross div{background:var(--surface-2);border-radius:10px;padding:10px 12px}\n.cross .t{font-size:12px;color:var(--muted)} .cross .v{font-size:17px;font-weight:800}\n.charts{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-bottom:16px}\n@media (max-width:860px){.charts{grid-template-columns:1fr}}\n.chart{position:relative}\n.chart svg{display:block;width:100%;height:190px;overflow:visible}\n.chart .head{display:flex;justify-content:space-between;align-items:baseline}\n.chart .head span{font-size:12px;color:var(--muted)}\n.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--surface);font-size:12px;padding:4px 8px;border-radius:6px;white-space:nowrap;opacity:0;transition:opacity .1s;transform:translate(-50%,-110%)}\ntable{width:100%;border-collapse:collapse;font-size:13.5px}\nth,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}\nth{color:var(--muted);font-weight:500;font-size:12.5px}\n.tbl{overflow-x:auto}\n.foot{font-size:12px;color:var(--muted);margin-top:14px;line-height:1.9}\n.err{display:none;background:var(--down-soft);color:var(--down);padding:10px 14px;border-radius:10px;margin-bottom:12px;font-size:13.5px}\n</style>\n</head>\n<body>\n<div class=\"wrap\">\n  <header>\n    <h1><span class=\"dot\" id=\"dot\"></span>نبض بازار دلار و طلا</h1>\n    <div class=\"meta\" id=\"meta\">در حال دریافت…</div>\n  </header>\n  <div class=\"err\" id=\"err\"></div>\n\n  <section class=\"kpis\" id=\"kpis\"></section>\n\n  <section class=\"grid2\">\n    <div class=\"card\">\n      <h2>حال بازار و سیگنال‌ها</h2>\n      <div class=\"mood\">\n        <div class=\"moodv\" id=\"moodv\">—</div>\n        <div class=\"gauge\"><div class=\"gbar\"><i id=\"needle\" style=\"right:50%\"></i></div><div class=\"glab\"><span>صعودی</span><span>متعادل</span><span>نزولی</span></div></div>\n      </div>\n      <ul class=\"signals\" id=\"signals\"></ul>\n    </div>\n    <div class=\"card\">\n      <h2>تحلیل هوش مصنوعی <span class=\"meta\">(هر ۱۵ دقیقه)</span></h2>\n      <div class=\"ai\" id=\"ai\">هنوز تحلیلی ثبت نشده است.</div>\n      <div class=\"ai-meta\" id=\"aimeta\"></div>\n      <h2 style=\"margin-top:16px\">بین‌بازاری</h2>\n      <div class=\"cross\" id=\"cross\"></div>\n    </div>\n  </section>\n\n  <section class=\"charts\" id=\"charts\"></section>\n\n  <section class=\"card\">\n    <h2>شاخص‌های فنی (بر پایه داده دقیقه‌ای ۲۴ ساعت اخیر)</h2>\n    <div class=\"tbl\"><table id=\"tbl\"></table></div>\n  </section>\n\n  <div class=\"foot\">\n    منبع داده: tgju.org — به‌روزرسانی هر ۱ دقیقه با ورکفلو n8n. تحلیل‌ها خودکار و صرفاً اطلاعاتی‌اند و توصیه خرید یا فروش نیستند.\n    حباب سکه = قیمت سکه نسبت به ارزش طلای خالص آن (۸٫۱۳۳ گرم، عیار ۹۰۰) بر پایه نرخ طلای ۱۸ عیار. اختلاف طلای داخلی = طلای ۱۸ نسبت به انس × دلار آزاد.\n  </div>\n</div>\n\n<script>\nconst API = location.pathname.replace(/\\/?$/, '') + '-data';\nconst fa = (x, d = 0) => x === null || x === undefined ? '—' : Number(x).toLocaleString('fa-IR', { maximumFractionDigits: d, minimumFractionDigits: 0 });\nconst toman = r => r === null || r === undefined ? '—' : fa(Math.round(r / 10));\nconst pctTxt = p => p === null || p === undefined ? '—' : '<bdi dir=\"ltr\">' + (p > 0 ? '+' : p < 0 ? '−' : '') + fa(Math.abs(p), 2) + '٪</bdi>';\nconst cls = p => p === null || p === undefined || Math.abs(p) < 0.005 ? 'flat' : p > 0 ? 'up' : 'down';\nconst arrow = p => cls(p) === 'up' ? '▲' : cls(p) === 'down' ? '▼' : '•';\nconst price = q => q.unit === 'دلار' ? fa(q.price, 2) : toman(q.price);\nconst unit = q => q.unit === 'دلار' ? 'دلار' : 'تومان';\nconst esc = s => String(s).replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst LV = { up: 'رشد', down: 'افت', warn: 'هشدار', info: 'نکته' };\n\nconst KPI_KEYS = ['dollar', 'eur', 'gold18', 'mesghal', 'coin', 'nim', 'rob', 'ounce'];\nconst CHART_KEYS = [['dollar', 'دلار آزاد', 'تومان'], ['gold18', 'طلای ۱۸ عیار (گرم)', 'تومان'], ['coin', 'سکه امامی', 'تومان'], ['ounce', 'انس جهانی طلا', 'دلار']];\n\nfunction render(d) {\n  const L = d.latest; if (!L) throw new Error('هنوز داده‌ای ثبت نشده؛ تا یک دقیقه دیگر دوباره تلاش می‌شود.');\n  document.getElementById('dot').className = 'dot' + (L.marketOpen ? '' : ' off');\n  const at = new Date(L.fetchedAt);\n  document.getElementById('meta').textContent = 'آخرین به‌روزرسانی: ' + at.toLocaleTimeString('fa-IR') + ' — ' + at.toLocaleDateString('fa-IR', { weekday: 'long', day: 'numeric', month: 'long' }) + (L.marketOpen ? '' : ' — بازار کم‌معامله/تعطیل');\n\n  document.getElementById('kpis').innerHTML = KPI_KEYS.map(k => {\n    const q = L.quotes[k], ind = L.indicators[k] || {};\n    return `<div class=\"card kpi\"><div class=\"t\">${esc(q.title)}</div>\n      <div class=\"v\">${price(q)}<small>${unit(q)}</small></div>\n      <span class=\"chg ${cls(q.dayChangePct)}\">${arrow(q.dayChangePct)} ${pctTxt(q.dayChangePct)} امروز</span>\n      <div class=\"sub\"><span>۱ ساعت: ${pctTxt(ind.chg60)}</span><span>روند: ${esc(ind.trend || '—')}</span></div></div>`;\n  }).join('');\n\n  document.getElementById('moodv').textContent = L.moodLabel;\n  document.getElementById('needle').style.right = (50 - L.mood / 2) + '%';\n  document.getElementById('signals').innerHTML = L.signals.map(s => `<li class=\"lv-${s.level}\"><b>${LV[s.level] || ''}</b><span>${esc(s.text)}</span></li>`).join('') || '<li class=\"lv-info\"><b>نکته</b><span>سیگنال قابل توجهی دیده نشد.</span></li>';\n\n  if (d.ai) {\n    document.getElementById('ai').textContent = d.ai.text.split(' Pct').join('٪').split('Pct').join('٪');\n    document.getElementById('aimeta').textContent = 'ثبت‌شده در ' + new Date(d.ai.at).toLocaleTimeString('fa-IR') + ' · ' + d.ai.model;\n  }\n  const c = L.cross, b = c.bubbles;\n  document.getElementById('cross').innerHTML = [\n    ['حباب سکه امامی', pctTxt(b.coin.bubblePct)],\n    ['حباب نیم سکه', pctTxt(b.nim.bubblePct)],\n    ['حباب ربع سکه', pctTxt(b.rob.bubblePct)],\n    ['اختلاف طلای داخلی با انس', pctTxt(c.goldPremium)],\n    ['دلار ضمنی از طلا', toman(c.impliedDollar) + ' تومان'],\n    ['نرخ یورو به دلار', fa(c.eurUsd, 3)],\n  ].map(([t, v]) => `<div><div class=\"t\">${t}</div><div class=\"v\">${v}</div></div>`).join('');\n\n  const H = d.history;\n  document.getElementById('charts').innerHTML = CHART_KEYS.map(([k, t, u]) => `<div class=\"card chart\" id=\"c-${k}\"><div class=\"head\"><h2>${t}</h2><span>${u} · ۲۴ ساعت اخیر</span></div><svg></svg><div class=\"tip\"></div></div>`).join('');\n  for (const [k, , u] of CHART_KEYS) drawLine(document.getElementById('c-' + k), H.t, H[k], u);\n\n  const rows = ['dollar', 'eur', 'gold18', 'mesghal', 'coin', 'ounce'];\n  document.getElementById('tbl').innerHTML = '<tr><th>دارایی</th><th>۵ دقیقه</th><th>۱۵ دقیقه</th><th>۱ ساعت</th><th>RSI</th><th>نوسان دقیقه‌ای</th><th>میانگین ۶۰</th><th>کف/سقف ۲۴س</th><th>روند</th></tr>' +\n    rows.map(k => { const q = L.quotes[k], i = L.indicators[k]; const f = v => q.unit === 'دلار' ? fa(v, 2) : toman(v);\n      return `<tr><td>${esc(q.title)}</td><td class=\"\">${pctTxt(i.chg5)}</td><td>${pctTxt(i.chg15)}</td><td>${pctTxt(i.chg60)}</td><td>${fa(i.rsi, 1)}</td><td>${i.vol60 === null ? '—' : fa(i.vol60, 3) + '٪'}</td><td>${f(i.sma60)}</td><td>${f(i.lo24)} / ${f(i.hi24)}</td><td>${esc(i.trend)}</td></tr>`; }).join('');\n}\n\nfunction drawLine(card, ts, vals, u) {\n  const svg = card.querySelector('svg'), tip = card.querySelector('.tip');\n  const pts = ts.map((t, i) => [t, vals[i]]).filter(p => typeof p[1] === 'number' && p[1] > 0);\n  const W = svg.clientWidth || 500, Hh = 190, padL = 8, padR = 62, padT = 10, padB = 22;\n  svg.setAttribute('viewBox', `0 0 ${W} ${Hh}`);\n  if (pts.length < 2) { svg.innerHTML = `<text x=\"${W / 2}\" y=\"95\" text-anchor=\"middle\" fill=\"var(--muted)\" font-size=\"13\">داده کافی نیست</text>`; return; }\n  const t0 = pts[0][0], t1 = pts[pts.length - 1][0];\n  let lo = Math.min(...pts.map(p => p[1])), hi = Math.max(...pts.map(p => p[1]));\n  if (hi === lo) { hi *= 1.001; lo *= 0.999; }\n  const m = (hi - lo) * 0.08; lo -= m; hi += m;\n  // زمان از چپ به راست (قرارداد نمودارهای زمانی)\n  const X = t => padL + (t - t0) / Math.max(1, t1 - t0) * (W - padL - padR);\n  const Y = v => padT + (hi - v) / (hi - lo) * (Hh - padT - padB);\n  const fv = v => u === 'دلار' ? fa(v, 1) : toman(v);\n  let g = '';\n  for (let i = 0; i <= 3; i++) { const v = lo + (hi - lo) * i / 3, y = Y(v);\n    g += `<line x1=\"${padL}\" x2=\"${W - padR}\" y1=\"${y}\" y2=\"${y}\" stroke=\"var(--line)\" stroke-width=\"1\"/><text x=\"${W - padR + 6}\" y=\"${y + 4}\" fill=\"var(--muted)\" font-size=\"11\" text-anchor=\"start\" direction=\"ltr\">${fv(v)}</text>`; }\n  for (let i = 0; i <= 4; i++) { const t = t0 + (t1 - t0) * i / 4;\n    g += `<text x=\"${X(t)}\" y=\"${Hh - 4}\" fill=\"var(--muted)\" font-size=\"11\" text-anchor=\"middle\">${new Date(t).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' })}</text>`; }\n  const path = pts.map((p, i) => (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1)).join('');\n  const area = path + `L${X(t1)} ${Hh - padB}L${X(t0)} ${Hh - padB}Z`;\n  const last = pts[pts.length - 1];\n  svg.innerHTML = g + `<path d=\"${area}\" fill=\"var(--series-soft)\"/><path d=\"${path}\" fill=\"none\" stroke=\"var(--series)\" stroke-width=\"2\" stroke-linejoin=\"round\"/>` +\n    `<circle cx=\"${X(last[0])}\" cy=\"${Y(last[1])}\" r=\"4\" fill=\"var(--series)\" stroke=\"var(--surface)\" stroke-width=\"2\"/>` +\n    `<line id=\"xh\" y1=\"${padT}\" y2=\"${Hh - padB}\" stroke=\"var(--muted)\" stroke-dasharray=\"3 3\" opacity=\"0\"/><circle id=\"hp\" r=\"5\" fill=\"var(--series)\" stroke=\"var(--surface)\" stroke-width=\"2\" opacity=\"0\"/>` +\n    `<rect x=\"${padL}\" y=\"0\" width=\"${W - padL - padR}\" height=\"${Hh}\" fill=\"transparent\"/>`;\n  const xh = svg.querySelector('#xh'), hp = svg.querySelector('#hp');\n  const move = e => {\n    const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) * W / r.width;\n    const t = t0 + (px - padL) / (W - padL - padR) * (t1 - t0);\n    let best = pts[0]; for (const p of pts) if (Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p;\n    const x = X(best[0]), y = Y(best[1]);\n    xh.setAttribute('x1', x); xh.setAttribute('x2', x); xh.setAttribute('opacity', 1);\n    hp.setAttribute('cx', x); hp.setAttribute('cy', y); hp.setAttribute('opacity', 1);\n    tip.style.left = (x * r.width / W + svg.offsetLeft) + 'px'; tip.style.top = (y * r.height / Hh + svg.offsetTop) + 'px';\n    tip.textContent = fv(best[1]) + ' ' + u + ' · ' + new Date(best[0]).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });\n    tip.style.opacity = 1;\n  };\n  svg.addEventListener('pointermove', move);\n  svg.addEventListener('pointerleave', () => { xh.setAttribute('opacity', 0); hp.setAttribute('opacity', 0); tip.style.opacity = 0; });\n}\n\nlet lastData = null;\nasync function load() {\n  const err = document.getElementById('err');\n  try {\n    const r = await fetch(API, { cache: 'no-store' });\n    if (!r.ok) throw new Error('خطای سرور ' + r.status);\n    lastData = await r.json();\n    render(lastData);\n    err.style.display = 'none';\n  } catch (e) { err.textContent = 'دریافت داده ناموفق بود: ' + e.message; err.style.display = 'block'; }\n}\nload();\nsetInterval(load, 30000);\nlet rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => lastData && render(lastData), 200); });\n</script>\n</body>\n</html>\n",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              },
+              {
+                "name": "Cache-Control",
+                "value": "no-cache"
+              }
+            ]
+          }
+        }
+      },
+      "id": "495b663a-2862-5c47-8a4a-fcfa0a7499c1",
+      "name": "ارسال HTML داشبورد",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        520
+      ]
+    }
+  ],
+  "connections": {
+    "هر ۱ دقیقه": {
+      "main": [
+        [
+          {
+            "node": "دریافت قیمت از TGJU",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "دریافت قیمت از TGJU": {
+      "main": [
+        [
+          {
+            "node": "تحلیل و ذخیره تاریخچه",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "تحلیل و ذخیره تاریخچه": {
+      "main": [
+        [
+          {
+            "node": "وقت تحلیل AI؟",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "وقت تحلیل AI؟": {
+      "main": [
+        [
+          {
+            "node": "تحلیل متنی با OpenAI",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "تحلیل متنی با OpenAI": {
+      "main": [
+        [
+          {
+            "node": "ذخیره تحلیل AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "API داده داشبورد": {
+      "main": [
+        [
+          {
+            "node": "آماده‌سازی پاسخ",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "آماده‌سازی پاسخ": {
+      "main": [
+        [
+          {
+            "node": "پاسخ JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "صفحه داشبورد": {
+      "main": [
+        [
+          {
+            "node": "ارسال HTML داشبورد",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "timezone": "Asia/Tehran"
+  },
+  "pinData": {}
+}

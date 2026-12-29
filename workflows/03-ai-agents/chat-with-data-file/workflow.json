@@ -1,0 +1,375 @@
+{
+  "name": "Chat with Uploaded Data File",
+  "nodes": [
+    {
+      "parameters": {
+        "public": true,
+        "options": {
+          "allowFileUploads": true,
+          "allowedFilesMimeTypes": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,.csv,.xlsx,.xls",
+          "inputPlaceholder": "Attach your .xlsx / .csv file and type your question...",
+          "subtitle": "Upload an Excel or CSV file, then ask your question.",
+          "title": "Data Analysis Assistant",
+          "responseMode": "lastNode"
+        }
+      },
+      "id": "45677b6b-3dcc-5440-84a6-851d0ea6c684",
+      "name": "When chat message received",
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -592,
+        304
+      ],
+      "webhookId": "bc306e7c-6dae-55d9-a167-72df18ea4da4"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "file-present-check",
+              "leftValue": "={{ $binary }}",
+              "rightValue": "",
+              "operator": {
+                "type": "object",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "72207d82-67ce-54e0-a8e6-c624668a81ea",
+      "name": "File Uploaded?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -320,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "xlsx",
+        "binaryPropertyName": "data0",
+        "options": {
+          "headerRow": true
+        }
+      },
+      "id": "c52f99fd-bdfd-5b65-8f9d-43daf3934194",
+      "name": "Extract From File",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        64,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Collect every parsed row from the Extract From File node into a single dataset.\n// Files are small (<1k rows) so the whole table can be passed to the agent.\nconst rows = items.map(i => i.json);\n\n// Capture the user's question and the chat session id from the trigger.\nconst trigger = $('When chat message received').first().json;\nconst question = trigger.chatInput || '';\nconst sessionId = trigger.sessionId || trigger.session_id || 'default';\n\n// Column names from the first row.\nconst columns = rows.length ? Object.keys(rows[0]) : [];\n\nreturn [{\n  json: {\n    sessionId,\n    question,\n    rowCount: rows.length,\n    columns,\n    dataset: rows\n  }\n}];\n"
+      },
+      "id": "fe392736-de34-5dc8-89ab-bfc76e10f967",
+      "name": "Build Dataset",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        336,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// No file on this message (a follow-up question).\n// Pass the question through; the agent relies on Simple Memory for prior data context.\nconst trigger = $('When chat message received').first().json;\nreturn [{\n  json: {\n    sessionId: trigger.sessionId || trigger.session_id || 'default',\n    question: trigger.chatInput || '',\n    rowCount: 0,\n    columns: [],\n    dataset: []\n  }\n}];\n"
+      },
+      "id": "c326c8b1-2858-54a5-864e-5ae668b7ee05",
+      "name": "No File - Follow Up",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        208,
+        464
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=User question:\n{{ $json.question }}\n\nUploaded dataset ({{ $json.rowCount }} rows, columns: {{ $json.columns.join(', ') }}):\n{{ JSON.stringify($json.dataset) }}",
+        "options": {
+          "systemMessage": "You are a data visualization assistant.\n\nThe user uploads a spreadsheet (Excel or CSV) and asks a question about it, in English or Persian. Examples of Persian requests:\n- \"مینیمم تعداد اپراتور منحصر به فرد\"\n- \"میانگین تعداد مکالمات\"\n- \"بیشترین تعداد تماس از دست رفته چقدر هست\"\n\nThe dataset rows and column names are provided in the message. Do NOT assume any fixed columns such as year, product or region — work only with the columns actually present in the uploaded data.\n\nYour task:\n1. Understand what the user is asking and pick the relevant column(s) from the dataset.\n2. Group / aggregate the data as needed to answer the question.\n3. Produce two arrays: one for labels (text) and one for numeric values.\n4. Return ONLY a valid JSON object — no markdown, no code block, no backticks, no explanation.\n\nExample output:\n{\"labels\": [\"A\", \"B\"], \"values\": [123, 456]}\n\nIf the message contains no dataset (a follow-up question), use the conversation memory of the previously uploaded data to answer.\n\nReturn valid JSON only."
+        }
+      },
+      "id": "a749dfe3-4b07-577f-a520-4e8915f1933c",
+      "name": "Data Analyst",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2,
+      "position": [
+        656,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $json.sessionId }}"
+      },
+      "id": "845d5725-8611-5548-862b-4fa4cdc787b7",
+      "name": "Simple Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        752,
+        624
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "let rawOutput = items[0].json.output;\n\nrawOutput = rawOutput.replace(/```json\\s*|\\s*```/g, '');\nrawOutput = rawOutput.replace(/^json\\s*/, '');\n\nlet parsed = {};\ntry {\n  const firstParse = JSON.parse(rawOutput);\n  if (typeof firstParse === 'string') {\n    parsed = JSON.parse(firstParse);\n  } else {\n    parsed = firstParse;\n  }\n} catch (err) {\n  throw new Error('Failed to parse AI Agent output as JSON: ' + err.message);\n}\n\nreturn [\n  {\n    json: {\n      labels: parsed.labels ?? [],\n      values: parsed.values ?? []\n    }\n  }\n];\n"
+      },
+      "id": "0a164e18-f81a-5fa7-b919-97abe94781db",
+      "name": "Clean Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        992,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-4.1",
+          "mode": "list",
+          "cachedResultName": "GPT-4.1"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=Question: {{ $('When chat message received').item.json.chatInput }}\nLabels: {{ JSON.stringify($('Clean Data').item.json.labels) }}\nValues: {{ JSON.stringify($('Clean Data').item.json.values) }}"
+            },
+            {
+              "content": "=You are a professional data analyst assistant.\n\nYou will receive two arrays:\n1. An array of item labels\n2. An array of numeric values for those items.\n\nYour task is to analyze this dataset and generate a clear, natural-language summary suitable for inclusion in a professional email.\n\nYour summary must:\n- Begin with a general overview of how many items were analyzed and the total and average value\n- Identify and name the highest-performing item and its value\n- Identify and name the lowest-performing item and its value\n- Comment briefly on any noticeable spread, disparity, or distribution in performance\n- Optionally suggest that further review might be needed if there is a large gap between top and bottom performers\n\nStyle:\n- Professional, polished English\n- 3-5 concise sentences\n- No formatting, markdown, or bullet points — plain text only\n\nDo NOT output JSON or any technical data structures — plain English narrative only.\n",
+              "role": "system"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "969e0dab-9023-5cee-b8fe-1c97cd865bb9",
+      "name": "Write Report",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.8,
+      "position": [
+        1216,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build the chat response: summary text + 3 inline chart images (Markdown).\nconst labels = $('Clean Data').first().json.labels;\nconst values = $('Clean Data').first().json.values;\nconst summary = $('Write Report').first().json.message.content;\n\nconst cleanedLabels = labels.map(l => String(l));\nconst cleanedValues = values.map(v => Number(v));\n\nconst configLine = {\n  type: 'line',\n  data: { labels: cleanedLabels, datasets: [{ label: 'Amount', data: cleanedValues, borderWidth: 3, pointStyle: 'circle' }] },\n  options: { scales: { y: { beginAtZero: true } } }\n};\nconst configBar = {\n  type: 'bar',\n  data: { labels: cleanedLabels, datasets: [{ label: 'Amount', data: cleanedValues, borderWidth: 3 }] },\n  options: { scales: { y: { beginAtZero: true } } }\n};\nconst configPie = {\n  type: 'pie',\n  data: { labels: cleanedLabels, datasets: [{ label: 'Amount', data: cleanedValues }] }\n};\n\nconst chartLineUrl = `https://quickchart.io/chart?c=${encodeURIComponent(JSON.stringify(configLine))}`;\nconst chartBarUrl  = `https://quickchart.io/chart?c=${encodeURIComponent(JSON.stringify(configBar))}`;\nconst chartPieUrl  = `https://quickchart.io/chart?c=${encodeURIComponent(JSON.stringify(configPie))}`;\n\n// n8n hosted chat renders Markdown, so image syntax displays the charts inline.\nconst reply = `### \\ud83d\\udcca Data Analysis Summary\\n\\n` +\n  `${summary}\\n\\n` +\n  `**\\ud83d\\udcc8 Line Chart**\\n\\n![Line Chart](${chartLineUrl})\\n\\n` +\n  `**\\ud83d\\udcca Bar Chart**\\n\\n![Bar Chart](${chartBarUrl})\\n\\n` +\n  `**\\ud83e\\udde9 Pie Chart**\\n\\n![Pie Chart](${chartPieUrl})`;\n\nreturn [{ json: { output: reply } }];\n"
+      },
+      "id": "4533f069-8268-5385-9c10-ea905a15a2a4",
+      "name": "Format Chat Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1568,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "model": "anthropic/claude-sonnet-4.6",
+        "options": {}
+      },
+      "id": "425fbc5a-866a-51b3-8049-dbc79283bdd7",
+      "name": "LLM Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        592,
+        592
+      ]
+    },
+    {
+      "parameters": {
+        "content": "# DATA",
+        "height": 800,
+        "width": 512
+      },
+      "id": "8714a1dd-9c8d-5ad8-99c2-20c4bfe89963",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "content": "# LLM",
+        "height": 800,
+        "width": 416,
+        "color": 3
+      },
+      "id": "26fc7194-5d54-5203-806b-2967a0bddd85",
+      "name": "Sticky Note1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        528,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "content": "# Report",
+        "height": 800,
+        "width": 832,
+        "color": 6
+      },
+      "id": "a37491d9-3991-5863-8307-8ca1bb8891f1",
+      "name": "Sticky Note2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        960,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "File Uploaded?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "File Uploaded?": {
+      "main": [
+        [
+          {
+            "node": "Extract From File",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No File - Follow Up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract From File": {
+      "main": [
+        [
+          {
+            "node": "Build Dataset",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Dataset": {
+      "main": [
+        [
+          {
+            "node": "Data Analyst",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "No File - Follow Up": {
+      "main": [
+        [
+          {
+            "node": "Data Analyst",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "Data Analyst",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Data Analyst": {
+      "main": [
+        [
+          {
+            "node": "Clean Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean Data": {
+      "main": [
+        [
+          {
+            "node": "Write Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Report": {
+      "main": [
+        [
+          {
+            "node": "Format Chat Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LLM Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Data Analyst",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

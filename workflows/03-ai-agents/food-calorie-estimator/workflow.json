@@ -1,0 +1,148 @@
+{
+  "name": "Food Calorie Estimator",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "تشخیص کالری غذا از روی تصویر 🍽️",
+        "formDescription": "یک تصویر از غذای خود آپلود کنید تا نوع غذا و کالری تقریبی آن تخمین زده شود.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "تصویر غذا",
+              "fieldType": "file",
+              "multipleFiles": false,
+              "acceptFileTypes": ".jpg,.jpeg,.png,.webp",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {
+          "appendAttribution": false,
+          "buttonLabel": "تخمین کالری"
+        }
+      },
+      "id": "fe725ad0-f9a3-54ca-b829-75374cc38c6d",
+      "name": "On form submission",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        80,
+        -16
+      ],
+      "webhookId": "36473ff7-20f3-5d03-bfc1-5b01f4a6b3c6"
+    },
+    {
+      "parameters": {
+        "jsCode": "// این نود به‌صورت خودکار کلید باینری فایل آپلودشده را پیدا می‌کند\n// (بدون وابستگی به نام دقیق فیلد فرم)، آن را به base64 تبدیل کرده\n// و یک data URL برای ارسال مستقیم به OpenAI API می‌سازد\nconst item = $input.first();\n\nif (!item.binary || Object.keys(item.binary).length === 0) {\n  throw new Error('هیچ فایل باینری در ورودی پیدا نشد. مطمئن شوید فیلد فایل در فرم به‌درستی تکمیل شده است.');\n}\n\nconst binaryKeys = Object.keys(item.binary);\nconst firstKey = binaryKeys[0];\nconst binaryData = item.binary[firstKey];\n\n// گرفتن بافر باینری واقعی فایل\nconst buffer = await this.helpers.getBinaryDataBuffer(0, firstKey);\nconst base64 = buffer.toString('base64');\nconst mimeType = binaryData.mimeType || 'image/jpeg';\nconst dataUrl = `data:${mimeType};base64,${base64}`;\n\nreturn [{ json: { dataUrl } }];"
+      },
+      "id": "92e44abc-ad12-57ee-99ae-d474454d6686",
+      "name": "Normalize Binary Key",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        368,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: \"gpt-4o\", max_tokens: 1000, messages: [ { role: \"user\", content: [ { type: \"text\", text: \"شما یک متخصص تغذیه و تحلیل تصویر غذا هستید. تصویر ارسال‌شده را به‌دقت بررسی کن و خروجی را *فقط* به‌صورت یک JSON خام (بدون متن اضافه، بدون Markdown، بدون code block)، دقیقاً با این ساختار برگردان:\\n\\n{\\n  \\\"food_name\\\": \\\"نام غذا به فارسی\\\",\\n  \\\"food_name_en\\\": \\\"نام غذا به انگلیسی\\\",\\n  \\\"description\\\": \\\"توضیح کوتاه از اجزای غذا در تصویر\\\",\\n  \\\"estimated_portion\\\": \\\"تخمین حجم/وزن وعده\\\",\\n  \\\"estimated_calories\\\": \\\"عدد تقریبی کالری به صورت بازه یا عدد\\\",\\n  \\\"calorie_breakdown\\\": {\\n    \\\"protein_g\\\": \\\"عدد تقریبی گرم پروتئین\\\",\\n    \\\"carbs_g\\\": \\\"عدد تقریبی گرم کربوهیدرات\\\",\\n    \\\"fat_g\\\": \\\"عدد تقریبی گرم چربی\\\"\\n  },\\n  \\\"confidence\\\": \\\"سطح اطمینان تشخیص: کم، متوسط یا زیاد\\\",\\n  \\\"notes\\\": \\\"نکته یا هشدار احتمالی\\\"\\n}\\n\\nاگر تصویر غذا نیست یا قابل تشخیص نیست، در food_name بنویس نامشخص و در notes توضیح بده.\" }, { type: \"image_url\", image_url: { url: $json.dataUrl } } ] } ] }) }}",
+        "options": {}
+      },
+      "id": "85a23b94-d0f3-5481-a7a2-3c7021c0a162",
+      "name": "Analyze Food Image",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        624,
+        -64
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// پاسخ خام OpenAI Chat Completions API را پارس می‌کنیم\nconst response = $input.first().json;\nconst raw = response.choices?.[0]?.message?.content || '';\n\nlet cleaned = raw.trim();\ncleaned = cleaned.replace(/^```json\\s*/i, '').replace(/^```\\s*/i, '').replace(/```\\s*$/i, '');\n\nlet parsed;\ntry {\n  parsed = JSON.parse(cleaned);\n} catch (e) {\n  parsed = {\n    food_name: 'خطا در تشخیص',\n    food_name_en: 'Detection Error',\n    description: 'مدل پاسخ قابل‌تحلیلی برنگرداند.',\n    estimated_portion: '-',\n    estimated_calories: '-',\n    calorie_breakdown: { protein_g: '-', carbs_g: '-', fat_g: '-' },\n    confidence: 'کم',\n    notes: 'خطای پارس JSON: ' + e.message + ' | پاسخ خام: ' + JSON.stringify(response).substring(0, 500)\n  };\n}\n\nreturn [{ json: parsed }];"
+      },
+      "id": "d0654472-7910-575e-b000-202e15f5f155",
+      "name": "Parse AI Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        912,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "completionTitle": "نتیجه تخمین کالری 🍴",
+        "completionMessage": "=## 🍽️ {{$json.food_name}} ({{$json.food_name_en}})\n\n**توضیح:** {{$json.description}}\n\n**مقدار تقریبی وعده:** {{$json.estimated_portion}}\n\n**کالری تقریبی:** 🔥 {{$json.estimated_calories}} kcal\n\n**ترکیبات تقریبی:**\n- پروتئین: {{$json.calorie_breakdown.protein_g}} گرم\n- کربوهیدرات: {{$json.calorie_breakdown.carbs_g}} گرم\n- چربی: {{$json.calorie_breakdown.fat_g}} گرم\n\n**سطح اطمینان تشخیص:** {{$json.confidence}}\n\n📝 {{$json.notes}}\n\n---\n*این تخمین هوش مصنوعی است و جایگزین مشاوره تخصصی تغذیه نیست.*",
+        "options": {}
+      },
+      "id": "dc526624-432f-5920-996c-b8bd8bd0c72d",
+      "name": "Show Result",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 1,
+      "position": [
+        1152,
+        80
+      ],
+      "webhookId": "ba56710d-3332-52a8-98c7-ff098f840392"
+    }
+  ],
+  "connections": {
+    "On form submission": {
+      "main": [
+        [
+          {
+            "node": "Normalize Binary Key",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Binary Key": {
+      "main": [
+        [
+          {
+            "node": "Analyze Food Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Food Image": {
+      "main": [
+        [
+          {
+            "node": "Parse AI Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse AI Response": {
+      "main": [
+        [
+          {
+            "node": "Show Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

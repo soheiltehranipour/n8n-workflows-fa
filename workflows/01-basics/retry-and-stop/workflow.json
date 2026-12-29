@@ -1,0 +1,104 @@
+{
+  "name": "تلاش دوباره و توقف با خطای روشن",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "03f15cf1-c679-566b-9360-a16f78dea4c2",
+      "name": "Every 15 min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://httpbin.org/status/200,500,503",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "40c128c8-a8fe-5bdb-ace6-a8177dd15b3f",
+      "name": "Flaky API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {},
+      "id": "43793248-27fe-53c7-a4c4-c499a7cf1c6d",
+      "name": "Process Result",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        500,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "=Flaky API failed after 3 tries: {{ JSON.stringify($json.error) }}"
+      },
+      "id": "a148cc96-b08b-5396-9dc6-abe840a6fa9f",
+      "name": "Stop and Error",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        500,
+        100
+      ]
+    }
+  ],
+  "connections": {
+    "Every 15 min": {
+      "main": [
+        [
+          {
+            "node": "Flaky API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Flaky API": {
+      "main": [
+        [
+          {
+            "node": "Process Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Stop and Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

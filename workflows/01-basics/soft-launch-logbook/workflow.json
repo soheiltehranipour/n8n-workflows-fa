@@ -1,0 +1,363 @@
+{
+  "name": "Soft launch logbook",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "eb9db053-b825-5ba3-9f50-8bf72d632c1c",
+      "name": "Start once",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "table",
+        "operation": "create",
+        "tableName": "soft_launch",
+        "columns": {
+          "column": [
+            {
+              "name": "code",
+              "type": "string"
+            },
+            {
+              "name": "event",
+              "type": "string"
+            },
+            {
+              "name": "note",
+              "type": "string"
+            },
+            {
+              "name": "day",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      },
+      "id": "7a78bc1b-370c-5969-b5ad-e0c0cf48fb08",
+      "name": "Create table",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "soft-launch-event",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "d44eeef9-74a6-5289-bcc0-09cee681351f",
+      "name": "Product event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        220
+      ],
+      "webhookId": "d6fc7897-bd26-588c-9f3e-3e06560b970c"
+    },
+    {
+      "parameters": {
+        "jsCode": "// هر رویداد باید کد یکی از دعوت‌شده‌ها را داشته باشد\nconst invited = 20;                       // چند نفر را دعوت کرده‌اید؟ (۵ تا ۵۰)\nconst events = ['signup', 'done', 'problem', 'fixed'];\nconst b = $input.first().json.body || {};\nconst code = String(b.code || '').trim().toLowerCase();\nconst event = String(b.event || '').trim().toLowerCase();\nconst m = code.match(/^u(\\d{2})$/);       // u01 تا u50\nconst okCode = Boolean(m) && Number(m[1]) >= 1 && Number(m[1]) <= invited;\nconst ok = okCode && events.includes(event);\nreturn [{ json: {\n  ok, code, event,\n  note: String(b.note || '').slice(0, 300),\n  day: new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Tehran' })\n} }];"
+      },
+      "id": "1de40102-b20e-5af5-b7f8-c12a804dd392",
+      "name": "Check event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c0c80f85-7c6a-5c4a-a889-b663e10484bf",
+      "name": "Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "soft_launch"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "code": "={{ $json.code }}",
+            "event": "={{ $json.event }}",
+            "note": "={{ $json.note }}",
+            "day": "={{ $json.day }}"
+          },
+          "schema": [
+            {
+              "id": "code",
+              "displayName": "code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "event",
+              "displayName": "event",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "note",
+              "displayName": "note",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "day",
+              "displayName": "day",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "0cdd84b4-5b51-5569-90a6-1d6083255f0a",
+      "name": "Save row",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"saved\": true}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "acd9be8b-03d8-59a2-91e7-97b704344ea7",
+      "name": "Reply saved",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"saved\": false}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "48da541f-bd72-5b40-b6bc-1d23fa03423e",
+      "name": "Reply rejected",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 20
+            }
+          ]
+        }
+      },
+      "id": "815e9b28-3381-5854-be11-a62932814d5d",
+      "name": "Every day 20:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "soft_launch"
+        },
+        "returnAll": true
+      },
+      "id": "914711f0-55c9-5db6-bb1f-157ad3da20b1",
+      "name": "Read rows",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        520
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// قاعده تصمیم را قبل از شروع سافت لانچ بنویسید و وسط راه عوضش نکنید\nconst plan = { invited: 20, target: 6, days: 7, start: '2027-01-02' };\nconst today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Tehran' });\nconst signup = new Set(), done = new Set(), open = new Set();\nfor (const { json: r } of $input.all()) {\n  if (r.event === 'signup') signup.add(r.code);\n  if (r.event === 'done') { signup.add(r.code); done.add(r.code); }\n  if (r.event === 'problem') open.add(r.code);\n  if (r.event === 'fixed') open.delete(r.code);\n}\nconst dayNo = Math.floor((Date.parse(today) - Date.parse(plan.start)) / 86400000) + 1;\nlet verdict = 'wait';\nif (dayNo > plan.days) {\n  if (done.size >= plan.target) verdict = open.size ? 'fix' : 'launch';\n  else verdict = signup.size >= plan.target ? 'product' : 'message';\n}\nconst say = {\n  wait: 'هنوز زود است؛ فقط ایرادها را رفع کنید.',\n  launch: 'به معیار رسیدید و ایراد بازی نمانده؛ لانچ عمومی.',\n  fix: 'به معیار رسیدید؛ اول ایرادهای باز را ببندید.',\n  product: 'آمدند ولی کار اصلی را تمام نکردند؛ مسیر محصول را درست کنید.',\n  message: 'کم آمدند؛ پیام دعوت یا مخاطب را عوض کنید.'\n}[verdict];\nconst fa = (x) => Number(x).toLocaleString('fa-IR');\nconst head = dayNo > plan.days ? 'پایان دوره ' + fa(plan.days) + ' روزه'\n  : 'روز ' + fa(dayNo) + ' از ' + fa(plan.days);\nconst text = head +\n  '\\nدعوت: ' + fa(plan.invited) + ' | ثبت‌نام: ' + fa(signup.size) +\n  '\\nکار اصلی: ' + fa(done.size) + ' (معیار: ' + fa(plan.target) + ')' +\n  '\\nایراد باز: ' + (open.size ? [...open].join('، ') : 'ندارد') +\n  '\\n' + say;\nreturn [{ json: { dayNo, signup: signup.size, done: done.size, open: open.size, verdict, text } }];"
+      },
+      "id": "a4a61445-1caa-5dd5-b66f-6ae4dc0ccded",
+      "name": "Count and decide",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        520
+      ]
+    }
+  ],
+  "connections": {
+    "Start once": {
+      "main": [
+        [
+          {
+            "node": "Create table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Product event": {
+      "main": [
+        [
+          {
+            "node": "Check event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check event": {
+      "main": [
+        [
+          {
+            "node": "Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid?": {
+      "main": [
+        [
+          {
+            "node": "Save row",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save row": {
+      "main": [
+        [
+          {
+            "node": "Reply saved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every day 20:00": {
+      "main": [
+        [
+          {
+            "node": "Read rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read rows": {
+      "main": [
+        [
+          {
+            "node": "Count and decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Tehran"
+  },
+  "pinData": {}
+}

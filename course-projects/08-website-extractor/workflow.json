@@ -1,0 +1,282 @@
+{
+  "name": "08 - Website Extractor",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 30
+            }
+          ]
+        }
+      },
+      "id": "0101e602-6e38-54d1-901b-575426bf95c6",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -160,
+        336
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://production-lon.browserless.io/content?token=YOUR_API_TOKEN",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "Mozilla/5.0"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"url\": \"https://www.khanoumi.com/tags/festival-js?sort=Newest\",\n  \"waitForSelector\": { \"selector\": \"a.relative\", \"timeout\": 10000 },\n  \"bestAttempt\": true\n}\n",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "id": "d48f2d6a-2502-55dd-95ee-21b842432c07",
+      "name": "HTTP Request",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        32,
+        336
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "extractHtmlContent",
+        "extractionValues": {
+          "values": [
+            {
+              "key": "cards",
+              "cssSelector": "a.relative",
+              "returnValue": "html",
+              "returnArray": true
+            },
+            {
+              "key": "hrefs",
+              "cssSelector": "a.relative",
+              "returnValue": "attribute",
+              "attribute": "href",
+              "returnArray": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ed29b067-8f5a-5f64-a2ad-1b0b53f3d6e9",
+      "name": "HTML",
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        224,
+        336
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Expect: item.json.cards = [inner HTML of each <a.relative>]\n//         item.json.hrefs = [href attr for each <a.relative>] (same index)\nconst toEnglish = s =>\n  (s||'')\n    .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))\n    .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));\n\nconst onlyDigits = s => {\n  s = toEnglish(s).replace(/[\\s,٬٫]/g, '').replace(/[^0-9]/g, '');\n  return s ? Number(s) : null;\n};\n\nconst pick = (html, re) => (html.match(re)?.[1] || '').trim();\n\nconst out = [];\nfor (const it of items) {\n  const cards = it.json.cards || [];\n  const hrefs = it.json.hrefs || [];\n  for (let i = 0; i < cards.length; i++) {\n    const card = cards[i];\n\n    // keep only items with the \"جدید\" badge\n    if (!/>\\s*جدید\\s*</.test(card)) continue;\n\n    const href = (hrefs[i] || '').trim();\n    const url  = href.startsWith('http') ? href : `https://www.khanoumi.com${href}`;\n\n    const name = pick(card, /<h3[^>]*>([\\s\\S]*?)<\\/h3>/i).replace(/<[^>]+>/g, '');\n\n    // % off: look for any number just before the percent sign\n    const pMatch = card.match(/([\\d۰-۹٠-٩]{1,3})\\s*٪/);\n    const percent = pMatch ? Number(toEnglish(pMatch[1])) : null;\n\n    const beforeText = pick(card, /<span[^>]*class=\"[^\"]*line-through[^\"]*\"[^>]*>([^<]+)<\\/span>/i);\n    const afterText  = pick(card, /<span[^>]*class=\"[^\"]*font-medium[^\"]*\"[^>]*>([^<]+)<\\/span>/i);\n\n    const priceBefore = onlyDigits(beforeText);\n    const priceAfter  = onlyDigits(afterText);\n\n    if (name && url) {\n      out.push({ json: {\n        \"Product Name\": name,\n        \"Percentage Off\": percent,\n        \"Price Before\": priceBefore,\n        \"Price After\": priceAfter,\n        \"URL\": url\n      }});\n    }\n  }\n}\nreturn out.slice(0, 100);"
+      },
+      "id": "91ae95ba-5864-534c-accc-0cccff42354b",
+      "name": "Code",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        336
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "removeItemsSeenInPreviousExecutions",
+        "dedupeValue": "={{ $json.URL }}|{{ $json['Price After'] }}",
+        "options": {}
+      },
+      "id": "b4bbcc13-9d6d-5ce0-a43a-c41dbda579c6",
+      "name": "Remove Duplicates",
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [
+        608,
+        336
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Product Name": "={{ $json[\"Product Name\"] }}",
+            "Percentage Off": "={{ $json[\"Percentage Off\"] }}",
+            "Price Before": "={{ $json[\"Price Before\"] }}",
+            "Price After": "={{ $json[\"Price After\"] }}",
+            "URL": "={{ $json.URL }}"
+          },
+          "matchingColumns": [
+            "Product Name"
+          ],
+          "schema": [
+            {
+              "id": "Product Name",
+              "displayName": "Product Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Percentage Off",
+              "displayName": "Percentage Off",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Price Before",
+              "displayName": "Price Before",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Price After",
+              "displayName": "Price After",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "URL",
+              "displayName": "URL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "e1b60fdc-b4c3-5068-8ec9-f432d0becefb",
+      "name": "Append or update row in sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "position": [
+        832,
+        336
+      ]
+    },
+    {
+      "parameters": {
+        "content": "   ##  1. Get Browserless API Token\n\nSign up at Browserless and grab your free API token, then append it to the content endpoint:  \n`https://production-lon.browserless.io/content?token=YOUR_API_TOKEN`\n\n##  2. Set up Google Sheets Credentials\n\nIn n8n → Credentials → create a Google Sheets OAuth2 Credential.  \nAuthorize access so n8n can use your Google Sheets.\n\n##  3. Prepare Your Google Sheet\n\nCreate a new sheet with this exact header row (no merged cells):  \n`Product Name | Percentage Off | Price Before | Price After | URL`",
+        "height": 672,
+        "width": 1328,
+        "color": 3
+      },
+      "id": "8b3ef4a2-93fa-51ab-be9e-939b795f4688",
+      "name": "Sticky Note1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -288,
+        -96
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTML": {
+      "main": [
+        [
+          {
+            "node": "Code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code": {
+      "main": [
+        [
+          {
+            "node": "Remove Duplicates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remove Duplicates": {
+      "main": [
+        [
+          {
+            "node": "Append or update row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

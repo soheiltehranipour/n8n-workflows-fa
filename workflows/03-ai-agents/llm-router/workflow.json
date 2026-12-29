@@ -1,0 +1,401 @@
+{
+  "name": "AI LLM Router - Agent Based",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "921a51fd-4d32-507d-9b8d-ab9f1754f880",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -1376,
+        480
+      ],
+      "webhookId": "50304d0b-8801-5a57-95c1-f45425da1b99"
+    },
+    {
+      "parameters": {
+        "agent": "conversationalAgent",
+        "promptType": "define",
+        "text": "={{ $json.message.text }}",
+        "options": {
+          "systemMessage": "تو یک دستیار متنی هستی که سوال پرسیده شده را در یکی از سه سطح طبقه‌بندی می‌کنی:\n\nآسان: سوالات عمومی، تعریفی، یا آشنایی اولیه\n\nمتوسط: سوالات عملی، مقایسه‌ای، یا نیازمند تحلیل\n\nسخت: سوالات عمیق، تخصصی، یا تحقیقاتی\n\nفقط و فقط یکی از این کلمات را برگردان:\n\nآسان\n\nمتوسط\n\nسخت\n\nبدون هیچ توضیح، علامت، یا متن اضافه."
+        }
+      },
+      "id": "e95df8ce-c13c-57a7-9e89-6e43e22b9e61",
+      "name": "Router Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        -1152,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c21c8519-9ee8-4737-ae73-b677c138ef9d",
+                    "leftValue": "={{ $json.output }}",
+                    "rightValue": "آسان",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "5f53dd53-6062-429a-9bb3-2c7de4ad057f",
+                    "leftValue": "={{ $json.output }}",
+                    "rightValue": "متوسط",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "9ec62fda-93f4-478d-a530-7c294417f314",
+                    "leftValue": "={{ $json.output }}",
+                    "rightValue": "سخت",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": 1
+        }
+      },
+      "id": "56c72800-23fa-5706-84ce-01ba988ac315",
+      "name": "Switch by Difficulty",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        -800,
+        464
+      ]
+    },
+    {
+      "parameters": {
+        "agent": "conversationalAgent",
+        "promptType": "define",
+        "text": "={{ $('Telegram Trigger').item.json.message.text }}",
+        "options": {}
+      },
+      "id": "3f36b4f8-1f9c-5bb9-b848-443b123d4b39",
+      "name": "Simple Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        -576,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "agent": "conversationalAgent",
+        "promptType": "define",
+        "text": "={{ $('Telegram Trigger').item.json.message.text }}",
+        "options": {}
+      },
+      "id": "b2fb7675-8579-5595-a19d-1000a87af0f5",
+      "name": "Medium Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        -576,
+        368
+      ]
+    },
+    {
+      "parameters": {
+        "agent": "conversationalAgent",
+        "promptType": "define",
+        "text": "={{ $('Telegram Trigger').item.json.message.text }}",
+        "options": {}
+      },
+      "id": "77d2f497-d0ca-5fc6-9d89-7b17bf205571",
+      "name": "Complex Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        -576,
+        880
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// دریافت ورودی\nconst input = $input.first().json;\nconst triggerData = $('Telegram Trigger').first().json;\n\nconst userQuestion = triggerData.message?.text || 'سوال ناشناخته';\nconst llmAnswer = input.output || input.text || 'پاسخی دریافت نشد';\n\n// شناسایی سطح سختی و مدل\nlet difficultyLevel = 'نامشخص';\nlet modelUsed = 'نامشخص';\n\ntry {\n  const routerOutput = $('Router Agent').first().json.output;\n  difficultyLevel = routerOutput.trim();\n  \n  // تشخیص مدل از مسیر Switch\n  if (difficultyLevel === 'آسان') {\n    modelUsed = 'gpt-4.1-nano';\n  } else if (difficultyLevel === 'متوسط') {\n    modelUsed = 'gpt-4o-mini';\n  } else if (difficultyLevel === 'سخت') {\n    modelUsed = 'gpt-4o';\n  }\n} catch (e) {\n  console.log('خطا در شناسایی:', e.message);\n}\n\n// مصرف توکن\nlet tokenUsage = { prompt: 0, completion: 0, total: 0 };\n\n// لایه 1: از metadata\ntry {\n  const meta = input.metadata?.tokenUsage || {};\n  if (meta.totalTokens > 0) {\n    tokenUsage = {\n      prompt: meta.promptTokens || 0,\n      completion: meta.completionTokens || 0,\n      total: meta.totalTokens || 0\n    };\n  }\n} catch (e) {}\n\n// لایه 2: از نودهای Agent\nif (tokenUsage.total === 0) {\n  try {\n    const routerTokens = $('Router Agent').first().json.metadata?.tokenUsage || {};\n    \n    let agentTokens = {};\n    if (difficultyLevel === 'آسان') {\n      agentTokens = $('Simple Agent').first().json.metadata?.tokenUsage || {};\n    } else if (difficultyLevel === 'متوسط') {\n      agentTokens = $('Medium Agent').first().json.metadata?.tokenUsage || {};\n    } else if (difficultyLevel === 'سخت') {\n      agentTokens = $('Complex Agent').first().json.metadata?.tokenUsage || {};\n    }\n    \n    tokenUsage.prompt = (routerTokens.promptTokens || 0) + (agentTokens.promptTokens || 0);\n    tokenUsage.completion = (routerTokens.completionTokens || 0) + (agentTokens.completionTokens || 0);\n    tokenUsage.total = (routerTokens.totalTokens || 0) + (agentTokens.totalTokens || 0);\n  } catch (e) {}\n}\n\n// لایه 3: تخمین\nif (tokenUsage.total === 0) {\n  try {\n    const isEnglish = /^[a-zA-Z\\s\\d.,?!]+$/.test(userQuestion);\n    const charPerToken = isEnglish ? 4 : 3;\n    \n    tokenUsage.prompt = Math.ceil(userQuestion.length / charPerToken);\n    tokenUsage.completion = Math.ceil(llmAnswer.length / charPerToken);\n    tokenUsage.total = tokenUsage.prompt + tokenUsage.completion;\n    tokenUsage.estimated = true;\n  } catch (e) {\n    tokenUsage.error = true;\n  }\n}\n\n// پیام نهایی\nconst tokenInfo = tokenUsage.error \n  ? '❌ خطا در محاسبه توکن'\n  : tokenUsage.estimated\n    ? `🔢 مصرف توکن (تخمینی):\\n   • ورودی: ${tokenUsage.prompt}\\n   • خروجی: ${tokenUsage.completion}\\n   • مجموع: ${tokenUsage.total}`\n    : `📊 مصرف توکن:\\n   • ورودی: ${tokenUsage.prompt}\\n   • خروجی: ${tokenUsage.completion}\\n   • مجموع: ${tokenUsage.total}`;\n\nconst finalMessage = `\n📩 سوال شما:\n${userQuestion}\n\n🤖 پاسخ:\n${llmAnswer}\n\n───────────────────\n🔧 اطلاعات فنی:\n   • مدل: ${modelUsed}\n   • سطح سختی: ${difficultyLevel}\n\n${tokenInfo}\n`.trim();\n\nreturn {\n  json: {\n    chatId: triggerData.message.chat.id,\n    text: finalMessage,\n    _debug: {\n      model: modelUsed,\n      difficulty: difficultyLevel,\n      tokenUsage: tokenUsage,\n      timestamp: new Date().toISOString()\n    }\n  }\n};\n"
+      },
+      "id": "60a5371b-939f-51a8-9539-41bc5407cdfc",
+      "name": "Format Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -224,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "b755dd25-3492-5182-949b-f904079ad2a9",
+      "name": "Send to Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        192,
+        480
+      ],
+      "webhookId": "61f0e96e-09cd-5cb5-aa6f-3149c9c622e9"
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-4.1-nano",
+        "options": {}
+      },
+      "id": "ec7cb35a-ab0e-532d-9000-bd4e7d690b76",
+      "name": "Router Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        -1192,
+        630
+      ]
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-4.1-nano",
+        "options": {}
+      },
+      "id": "884a4de8-d412-5590-819b-51bf112b865a",
+      "name": "Simple Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        -616,
+        118
+      ]
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-4o-mini",
+        "options": {}
+      },
+      "id": "bfbb1fd5-7267-5a40-9e86-5dbffdd92f00",
+      "name": "Medium Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        -616,
+        518
+      ]
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-4o",
+        "options": {}
+      },
+      "id": "35869648-04c3-5036-bf48-b3c2e0547d18",
+      "name": "Complex Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        -616,
+        1030
+      ]
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Router Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Router Agent": {
+      "main": [
+        [
+          {
+            "node": "Switch by Difficulty",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch by Difficulty": {
+      "main": [
+        [
+          {
+            "node": "Simple Agent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Medium Agent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Complex Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Agent": {
+      "main": [
+        [
+          {
+            "node": "Format Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Medium Agent": {
+      "main": [
+        [
+          {
+            "node": "Format Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Complex Agent": {
+      "main": [
+        [
+          {
+            "node": "Format Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Response": {
+      "main": [
+        [
+          {
+            "node": "Send to Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Router Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Router Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Simple Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Medium Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Medium Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Complex Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Complex Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

@@ -1,0 +1,174 @@
+{
+  "name": "Rubika menu bot",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rubika-update-CHANGE-ME",
+        "options": {}
+      },
+      "id": "6eef2c83-9249-5e76-8097-369417233724",
+      "name": "receiveUpdate",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        -100
+      ],
+      "webhookId": "bd80b9ed-8970-5a03-926f-cffcf3d5f00d"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rubika-inline-CHANGE-ME",
+        "options": {}
+      },
+      "id": "fbb3e406-e415-591f-aeb1-3b96fdbf3c23",
+      "name": "receiveInlineMessage",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        100
+      ],
+      "webhookId": "6b25ecc2-5846-553f-83b4-46fb34a728b8"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "k0",
+              "name": "token",
+              "value": "YOUR_RUBIKA_TOKEN",
+              "type": "string"
+            },
+            {
+              "id": "k1",
+              "name": "adminChatId",
+              "value": "YOUR_ADMIN_CHAT_ID",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "66d2524a-29fa-5985-829a-800de18a0ceb",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Accepts both Rubika events: update (message, bottom keypad) and inline_message (glass buttons)\nfunction reply(input) {\n  const b = input.body || {};\n  const up = b.update;\n  const inl = b.inline_message;\n  const m = inl || (up && up.new_message);\n  const chatId = inl ? inl.chat_id : (up && up.chat_id);\n  if (!chatId) return [];\n  if (up && !['NewMessage', 'StartedBot'].includes(up.type)) return [];\n\n  const button = (m && m.aux_data && m.aux_data.button_id) || '';\n  const text = String((m && m.text) || '').trim();\n  const simple = (id, t) => ({ id, type: 'Simple', button_text: t });\n  const send = (chat_id, t, extra = {}) => ({ json: { method: 'sendMessage', payload: { chat_id, text: t, ...extra } } });\n\n  if ((up && up.type === 'StartedBot') || text === '/start')\n    return [send(chatId, 'سلام! یکی از گزینه‌ها را انتخاب کنید.', {\n      chat_keypad_type: 'New',\n      chat_keypad: { resize_keyboard: true, one_time_keyboard: false, rows: [\n        { buttons: [simple('services', 'خدمات و قیمت')] },\n        { buttons: [simple('hours', 'ساعت کاری'), simple('request', 'ثبت درخواست')] }\n      ] }\n    })];\n  if (button === 'services')\n    return [send(chatId, 'کدام خدمت را می‌خواهید؟', { inline_keypad: { rows: [\n      { buttons: [simple('svc-site', 'طراحی سایت'), simple('svc-seo', 'سئو')] }\n    ] } })];\n  if (button === 'svc-site') return [send(chatId, 'طراحی سایت: قیمت پس از بررسی نیاز شما اعلام می‌شود.')];\n  if (button === 'svc-seo') return [send(chatId, 'سئو: ابتدا سایت شما بررسی می‌شود.')];\n  if (button === 'hours') return [send(chatId, 'شنبه تا چهارشنبه، ۹ تا ۱۷')];\n  if (button === 'request') return [send(chatId, 'نام، شماره تماس و درخواست‌تان را در یک پیام بنویسید.')];\n  if (text) return [\n    send(input.adminChatId, 'درخواست تازه از ' + chatId + ':\\n' + text.slice(0, 1500)),\n    send(chatId, 'درخواست شما ثبت شد.')\n  ];\n  return [];\n}\nreturn $input.all().flatMap((item) => reply(item.json));"
+      },
+      "id": "e8aad680-9dde-51a8-a36c-30b86dc9cfc9",
+      "name": "Decide",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://botapi.rubika.ir/v3/{{ $(\"Config\").first().json.token }}/{{ $json.method }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "c8fda573-39c7-58f8-9bd7-d2f220c48247",
+      "name": "Call Rubika",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Rubika answers HTTP 200 even for errors, so check the status field\nfor (const item of $input.all()) {\n  if (item.json.status !== 'OK') throw new Error('Rubika: ' + JSON.stringify(item.json).slice(0, 300));\n}\nreturn $input.all();"
+      },
+      "id": "1ae8bf52-6484-5487-99a8-c148c0f773c8",
+      "name": "Check status",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "receiveUpdate": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "receiveInlineMessage": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide": {
+      "main": [
+        [
+          {
+            "node": "Call Rubika",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Rubika": {
+      "main": [
+        [
+          {
+            "node": "Check status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

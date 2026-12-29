@@ -1,0 +1,51 @@
+{
+  "name": "هشدار ایمیلی خطا",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "406ebc2b-345c-553f-965e-678d145238f2",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "n8n@example.com",
+        "toEmail": "ops@example.com",
+        "subject": "=n8n error: {{ $json.workflow.name }}",
+        "emailFormat": "text",
+        "text": "=Workflow: {{ $json.workflow.name }} ({{ $json.workflow.id }})\nNode: {{ $json.execution.lastNodeExecuted }}\nError: {{ $json.execution.error ? $json.execution.error.message : $json.trigger.error.message }}\nMode: {{ $json.execution.mode }}\nExecution: {{ $json.execution.url }}\nTime: {{ $now.toISO() }}",
+        "options": {}
+      },
+      "id": "ad29673b-be66-56fd-be32-64ec557b791e",
+      "name": "Send Alert Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        260,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Send Alert Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

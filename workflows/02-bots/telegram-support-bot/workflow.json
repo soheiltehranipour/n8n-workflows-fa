@@ -1,0 +1,540 @@
+{
+  "name": "Telegram support bot",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message",
+          "callback_query"
+        ],
+        "additionalFields": {}
+      },
+      "id": "5ccf5235-6fe9-599e-b9cc-ccd1b72279df",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "d54c0293-80ae-5c2f-93d8-45aa862adfaa"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Code node, Mode: Run Once for All Items\nconst u = $input.first().json;\nconst cb = u.callback_query;\nconst msg = cb ? cb.message : u.message;\nconst latin = (s) => s.replace(/[۰-۹٠-٩]/g, (d) => d.charCodeAt(0) & 15);\nconst text = latin(String((u.message && u.message.text) || '').trim());\nconst from = (cb || u.message).from;\nlet route = 'human';\nif (cb) route = cb.data;                       // track | hours | ask\nelse if (text.startsWith('/start')) route = 'menu';\nelse if (/^\\d{4,8}$/.test(text)) route = 'order';\nreturn [{ json: {\n  route, text, chatId: msg.chat.id,\n  name: from.first_name || 'کاربر',\n  callbackId: cb ? cb.id : ''\n} }];"
+      },
+      "id": "4288772a-b7ea-5950-88cc-1d05b695f853",
+      "name": "Decide",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "r0",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "menu",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "menu"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "r1",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "track",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "track"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "r2",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "order",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "order"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "r3",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "hours",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "hours"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "r4",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "ask",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "ask"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "r5",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "human",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "human"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "2fa6f27c-4d2d-54ca-aee0-d16e8eb49779",
+      "name": "Route",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "=سلام {{ $json.name.replace(/[&<>]/g, \"\") }}! چه کاری انجام دهم؟",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "پیگیری سفارش",
+                    "additionalFields": {
+                      "callback_data": "track"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "ساعت کاری",
+                    "additionalFields": {
+                      "callback_data": "hours"
+                    }
+                  },
+                  {
+                    "text": "پیام به پشتیبان",
+                    "additionalFields": {
+                      "callback_data": "ask"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "f5c85aa1-0c17-5b51-96c3-928e3757a815",
+      "name": "Send menu",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        700,
+        -400
+      ],
+      "webhookId": "316064eb-8b61-5ca9-92cd-61cc2e65e574"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "شماره سفارش را بفرستید؛ مثلاً ۱۰۲۴۵",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "0b6a0dca-0e2f-5814-851f-a631abad40bc",
+      "name": "Ask order number",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        700,
+        -240
+      ],
+      "webhookId": "bc4a8425-c065-57db-8b5d-134b4d012edc"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Sample data. Replace this node with Google Sheets, a database or HTTP Request.\nconst orders = {\n  '10245': 'ارسال شد؛ تحویل تا فردا',\n  '10246': 'در حال بسته‌بندی'\n};\nconst d = $input.first().json;\nconst found = orders[d.text];\nconst no = d.text.replace(/\\d/g, (x) => '۰۱۲۳۴۵۶۷۸۹'[x]);\nreturn [{ json: { ...d, reply: found\n  ? 'سفارش ' + no + ': ' + found\n  : 'سفارشی با این شماره پیدا نشد. شماره را دوباره بفرستید.' } }];"
+      },
+      "id": "00154685-3173-5570-b720-3b2f076b070c",
+      "name": "Find order",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        700,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.reply }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "8ec1a6c0-d767-55a1-ab8d-b13315e304d9",
+      "name": "Send status",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        920,
+        -80
+      ],
+      "webhookId": "46e321c9-6c29-586b-96ea-da4235cf63c7"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "شنبه تا چهارشنبه، ۹ تا ۱۷",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "b47fa380-a311-5fc5-ab9b-b234ba35793f",
+      "name": "Send hours",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        700,
+        80
+      ],
+      "webhookId": "5695ba31-adb5-56ef-a5e7-d73ec77320de"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "پیام‌تان را بنویسید تا به پشتیبان برسد.",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "67b86f51-a19b-5ae6-b1b4-fb9166aa3298",
+      "name": "Ask message",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        700,
+        240
+      ],
+      "webhookId": "42104bc1-3626-5a2a-8335-956d9f0d961d"
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_ADMIN_CHAT_ID",
+        "text": "=پیام تازه از {{ $json.name.replace(/[&<>]/g, \"\") }} ({{ $json.chatId }}):\n{{ $json.text.replace(/&/g, \"&amp;\").replace(/</g, \"&lt;\").replace(/>/g, \"&gt;\") }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "9db18c88-02f8-58ea-bdb0-ac805b4e9738",
+      "name": "Notify support",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        700,
+        400
+      ],
+      "webhookId": "f8807714-1ad1-5023-ac57-07440cc1ca25"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $(\"Decide\").first().json.chatId }}",
+        "text": "پیام شما به پشتیبان رسید.",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "94a40a03-498a-5a14-a45d-a4f87f3b2025",
+      "name": "Confirm to user",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        920,
+        400
+      ],
+      "webhookId": "899863e0-34bf-5ea0-b9fe-b8a52455d83d"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b1",
+              "leftValue": "={{ $json.callbackId }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "5b81560d-4422-5152-bdcf-8d4bfa7886ec",
+      "name": "Is button?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "callback",
+        "queryId": "={{ $json.callbackId }}",
+        "additionalFields": {}
+      },
+      "id": "8e6c5b21-f754-5cd4-9565-2c447dac0ae2",
+      "name": "Answer button",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        440,
+        420
+      ],
+      "webhookId": "91467a9d-7ac4-537d-ba0b-883b119d6aef"
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide": {
+      "main": [
+        [
+          {
+            "node": "Route",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Is button?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is button?": {
+      "main": [
+        [
+          {
+            "node": "Answer button",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route": {
+      "main": [
+        [
+          {
+            "node": "Send menu",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ask order number",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Find order",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send hours",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ask message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify support",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find order": {
+      "main": [
+        [
+          {
+            "node": "Send status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify support": {
+      "main": [
+        [
+          {
+            "node": "Confirm to user",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

@@ -1,0 +1,302 @@
+{
+  "name": "مقاله روزانه اخبار هوش مصنوعی (فارسی، سئو، تصویر)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "id": "cbbae2a4-2efd-58f5-acdb-8efa416ea05a",
+      "name": "Every Day 9AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c1",
+              "name": "apiBase",
+              "value": "https://api.openai.com/v1",
+              "type": "string"
+            },
+            {
+              "id": "c2",
+              "name": "textModel",
+              "value": "gpt-4.1-mini",
+              "type": "string"
+            },
+            {
+              "id": "c3",
+              "name": "imageModel",
+              "value": "gpt-image-1",
+              "type": "string"
+            },
+            {
+              "id": "c4",
+              "name": "imageSize",
+              "value": "1536x1024",
+              "type": "string"
+            },
+            {
+              "id": "c5",
+              "name": "minWords",
+              "value": 150,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "369a8b62-d215-54ec-a03a-0469e6c26b0d",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// فیدهای خبری هوش مصنوعی — هر خط یک آیتم\nconst feeds = [\n  'https://techcrunch.com/category/artificial-intelligence/feed/',\n  'https://www.theverge.com/rss/ai-artificial-intelligence/index.xml',\n  'https://venturebeat.com/category/ai/feed/',\n  'https://www.artificialintelligence-news.com/feed/',\n  'https://news.google.com/rss/search?q=artificial+intelligence+when:1d&hl=en-US&gl=US&ceid=US:en',\n];\nreturn feeds.map(url => ({ json: { url } }));"
+      },
+      "id": "52e96c9f-f0ce-5d2b-835b-b1a31f98576d",
+      "name": "AI News Feeds",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "options": {
+          "ignoreSSL": false
+        }
+      },
+      "id": "1a3fb541-3b87-5bf8-9236-8732b0647c31",
+      "name": "Read RSS",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        0
+      ],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// اخبار ۳۶ ساعت اخیر، حذف تکراری‌ها، ۱۲ خبر جدیدتر\nconst cutoff = Date.now() - 36 * 3600 * 1000;\nconst seen = new Set();\nconst news = [];\nfor (const item of $input.all()) {\n  const j = item.json;\n  if (!j.title || !j.link) continue;\n  const t = new Date(j.isoDate || j.pubDate || 0).getTime();\n  if (t && t < cutoff) continue;\n  const key = j.title.toLowerCase().replace(/\\W+/g, ' ').trim().slice(0, 60);\n  if (seen.has(key)) continue;\n  seen.add(key);\n  const summary = String(j.contentSnippet || j.content || '').replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 500);\n  news.push({ title: j.title.trim(), link: j.link, date: t ? new Date(t).toISOString() : '', summary });\n}\nnews.sort((a, b) => (b.date > a.date ? 1 : -1));\nconst top = news.slice(0, 12);\nif (!top.length) throw new Error('هیچ خبر تازه‌ای از فیدها دریافت نشد');\nconst newsText = top.map((n, i) => `${i + 1}. ${n.title}\\nتاریخ: ${n.date}\\nلینک: ${n.link}\\nخلاصه: ${n.summary}`).join('\\n\\n');\nreturn [{ json: { count: top.length, news: top, newsText } }];"
+      },
+      "id": "3ca4131b-bb36-5724-bc95-11874813b1c9",
+      "name": "Pick Latest News",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').item.json.apiBase }}/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: $('Config').item.json.textModel,\n  temperature: 0.6,\n  response_format: { type: 'json_object' },\n  messages: [\n    { role: 'system', content: \"تو یک روزنامه‌نگار حرفه‌ای فناوری و متخصص سئو هستی که برای یک وب‌سایت فارسی‌زبان درباره هوش مصنوعی می‌نویسی.\\nاز میان اخبار داده‌شده، مهم‌ترین و جذاب‌ترین خبر روز (یا یک روند مشترک بین چند خبر) را انتخاب کن و یک مقاله خبری-تحلیلی سئوشده به زبان فارسی روان و معیار بنویس.\\n\\nقواعد نگارش:\\n- طول متن مقاله دست‌کم ۱۵۰ کلمه و ترجیحاً ۳۵۰ تا ۵۰۰ کلمه باشد.\\n- فقط بر اساس اطلاعات خبرها بنویس؛ عدد، نقل‌قول یا ادعای ساختگی اضافه نکن.\\n- کلمه کلیدی اصلی در عنوان، پاراگراف اول، یکی از زیرعنوان‌ها و جمع‌بندی بیاید (بدون تکرار مصنوعی).\\n- ساختار: پاراگراف مقدمه (۲ تا ۳ جمله، پاسخ مستقیم به «چه اتفاقی افتاد»)، ۲ تا ۳ زیرعنوان <h2> با پاراگراف‌های کوتاه، یک بخش «چرا این خبر مهم است؟»، و جمع‌بندی.\\n- نام شرکت‌ها و محصولات را در اولین بار به شکل فارسی و انگلیسی بنویس، مثل «اوپن‌ای‌آی (OpenAI)».\\n- از نیم‌فاصله درست استفاده کن (می‌شود، هوش‌های مصنوعی، پیش‌بینی).\\n- article_html فقط از تگ‌های <p>, <h2>, <h3>, <ul>, <li>, <strong>, <a> استفاده کند؛ در انتها یک پاراگراف «منبع:» با لینک خبر اصلی بگذار.\\n\\nخروجی فقط و فقط یک شیء JSON معتبر با این کلیدها باشد:\\n{\\n  \\\"title\\\": \\\"عنوان H1 جذاب فارسی (حداکثر ۷۰ کاراکتر)\\\",\\n  \\\"seo_title\\\": \\\"عنوان سئو (۵۰ تا ۶۰ کاراکتر، شامل کلمه کلیدی)\\\",\\n  \\\"meta_description\\\": \\\"توضیحات متا ۱۲۰ تا ۱۵۵ کاراکتر، شامل کلمه کلیدی و دعوت به خواندن\\\",\\n  \\\"focus_keyword\\\": \\\"کلمه کلیدی اصلی فارسی\\\",\\n  \\\"keywords\\\": [\\\"۵ تا ۸ کلمه کلیدی مرتبط فارسی\\\"],\\n  \\\"slug\\\": \\\"english-url-slug-with-dashes\\\",\\n  \\\"category\\\": \\\"دسته‌بندی پیشنهادی\\\",\\n  \\\"tags\\\": [\\\"۳ تا ۶ برچسب\\\"],\\n  \\\"excerpt\\\": \\\"خلاصه ۲ جمله‌ای برای شبکه‌های اجتماعی\\\",\\n  \\\"article_html\\\": \\\"<p>...</p><h2>...</h2>...\\\",\\n  \\\"source_title\\\": \\\"عنوان خبر اصلی انگلیسی\\\",\\n  \\\"source_url\\\": \\\"لینک خبر اصلی\\\",\\n  \\\"image_prompt\\\": \\\"An English prompt for a photorealistic or editorial-style 16:9 cover image illustrating the story. No text, no letters, no logos, no real people's faces.\\\",\\n  \\\"image_alt\\\": \\\"متن جایگزین فارسی تصویر شامل کلمه کلیدی\\\"\\n}\" },\n    { role: 'user', content: 'تاریخ امروز: ' + $now.setZone('Asia/Tehran').toFormat('yyyy-MM-dd') + '\\n\\nاخبار هوش مصنوعی ۲۴ ساعت اخیر:\\n\\n' + $json.newsText }\n  ]\n}) }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "0c0b78d4-60de-5dac-aba3-f395a136b583",
+      "name": "Write Article",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "// خواندن JSON مقاله و بررسی حداقل طول\nconst raw = $json.choices?.[0]?.message?.content || '';\nlet a;\ntry {\n  a = JSON.parse(raw.replace(/^\\`\\`\\`(json)?/i, '').replace(/\\`\\`\\`$/, '').trim());\n} catch (e) {\n  throw new Error('خروجی مدل JSON معتبر نیست: ' + raw.slice(0, 300));\n}\nconst plain = String(a.article_html || '').replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim();\nconst wordCount = plain ? plain.split(' ').length : 0;\nconst minWords = $('Config').first().json.minWords;\nif (wordCount < minWords) throw new Error(`مقاله کوتاه است: ${wordCount} کلمه (حداقل ${minWords})`);\nconst date = $now.setZone('Asia/Tehran').toFormat('yyyy-MM-dd');\nconst slug = String(a.slug || 'ai-news').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');\nreturn [{ json: { ...a, slug: `${slug}-${date}`, word_count: wordCount, date } }];"
+      },
+      "id": "61532a54-6c74-5645-8b50-e95d2476f814",
+      "name": "Parse Article",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').item.json.apiBase }}/images/generations",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: $('Config').item.json.imageModel,\n  prompt: $json.image_prompt,\n  size: $('Config').item.json.imageSize,\n  n: 1\n}) }}",
+        "options": {
+          "timeout": 240000
+        }
+      },
+      "id": "55aec1f6-654f-564c-a7ea-0b430a15f06a",
+      "name": "Generate Image",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "// ترکیب مقاله و تصویر در یک آیتم نهایی (تصویر در binary.image)\nconst article = $('Parse Article').first().json;\nconst img = $json.data?.[0] || {};\nlet buffer;\nif (img.b64_json) {\n  buffer = Buffer.from(img.b64_json, 'base64');\n} else if (img.url) {\n  buffer = Buffer.from(await this.helpers.httpRequest({ url: img.url, encoding: 'arraybuffer' }));\n} else {\n  throw new Error('پاسخ مدل تصویر شامل تصویر نیست');\n}\nconst image = await this.helpers.prepareBinaryData(buffer, article.slug + '.png', 'image/png');\nconst keywords = (article.keywords || []).join('، ');\nconst article_full_html = `<article dir=\"rtl\" lang=\"fa\">\n<h1>${article.title}</h1>\n<p><em>${article.excerpt || ''}</em></p>\n${article.article_html}\n</article>`;\nreturn [{ json: { ...article, keywords_text: keywords, article_full_html }, binary: { image } }];"
+      },
+      "id": "f9d8c7ee-05ad-5a52-bc8f-625cb520804c",
+      "name": "Final Article + Image",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## مقاله روزانه اخبار هوش مصنوعی (فارسی + سئو + تصویر)\n\n**روند کار:** هر روز ساعت ۹ صبح ← خواندن ۵ فید خبری AI ← انتخاب اخبار ۳۶ ساعت اخیر ← نوشتن مقاله سئوشده فارسی (حداقل ۱۵۰ کلمه) ← ساخت تصویر کاور ← خروجی نهایی.\n\n**راه‌اندازی:**\n1. یک Credential از نوع **OpenAI** بسازید و روی دو نود «Write Article» و «Generate Image» انتخاب کنید.\n2. در نود **Config** مدل‌ها و آدرس API را تنظیم کنید (اگر از پروکسی سازگار با OpenAI استفاده می‌کنید، apiBase را عوض کنید).\n3. Workflow را Activate کنید. منطقه زمانی در Settings روی Asia/Tehran است.\n\n**خروجی نود آخر:** title, seo_title, meta_description, focus_keyword, keywords, slug, tags, excerpt, article_html, article_full_html, image_alt, source_url + فایل تصویر در binary.image\n\nبرای انتشار خودکار، بعد از نود آخر یک نود WordPress / Telegram اضافه کنید.",
+        "width": 760,
+        "height": 420,
+        "color": 4
+      },
+      "id": "38d2e27e-889d-5792-b230-4c29437c94ef",
+      "name": "راهنما",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -460
+      ]
+    }
+  ],
+  "connections": {
+    "Every Day 9AM": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "AI News Feeds",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI News Feeds": {
+      "main": [
+        [
+          {
+            "node": "Read RSS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read RSS": {
+      "main": [
+        [
+          {
+            "node": "Pick Latest News",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Latest News": {
+      "main": [
+        [
+          {
+            "node": "Write Article",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Article": {
+      "main": [
+        [
+          {
+            "node": "Parse Article",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Article": {
+      "main": [
+        [
+          {
+            "node": "Generate Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Image": {
+      "main": [
+        [
+          {
+            "node": "Final Article + Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Tehran"
+  },
+  "pinData": {}
+}

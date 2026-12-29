@@ -1,0 +1,339 @@
+{
+  "name": "09 - Daily News",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "01908d71-683c-5849-9b46-dc0ac1cb020f",
+      "name": "Merge GNews & NewsAPI",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.1,
+      "position": [
+        400,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1",
+          "cachedResultName": "gpt-4.1"
+        },
+        "options": {}
+      },
+      "id": "47588c07-febf-5abe-af47-647e7e7b1806",
+      "name": "GPT-4.1 Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        704,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ $json.output }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "deb54459-3771-5158-9b55-473a9abab13d",
+      "name": "Send summary to Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1072,
+        96
+      ],
+      "webhookId": "b3f47306-bbf0-53e0-8230-3e8222350f86"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "name": "articles",
+              "type": "string",
+              "value": "={{ $json.articles }}",
+              "id": "f030ab1f-df47-49fd-9a2e-020622f8a8f6"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "00e030ad-9dd4-55a6-a780-45d7968aceae",
+      "name": "Map to articles",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        64,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "name": "articles",
+              "type": "string",
+              "value": "={{ $json.articles }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "869e63bf-0d4c-5103-8aea-04627b9d3e49",
+      "name": "Map to articles1",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        64,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=** Select Top Articles **\nFrom {{$json.articles}}, choose the 15 most relevant articles related to finances advancements, tools, research, and applications.\n\n** Summarize Clearly **\nWrite in clear, professional, and readable language, summarizing the main point of each article in 1-2 short sentences.\n\n** Include Links **\nAfter each summary, add the article's URL for readers to explore more.\n\n** Add the Date **\nBegin the summary with today’s date:\n{{ $now.format('yyyy/MM/dd') }}\n",
+        "options": {
+          "systemMessage": "** Output Format **\nOnly return the summary in plain text – no explanations or additional formatting. Keep the response up to 200 characters"
+        }
+      },
+      "id": "785f2f39-c913-5c5a-be64-1af3f034b72c",
+      "name": "AI News Summarizer",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.8,
+      "position": [
+        688,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://gnews.io/api/v4/search",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "q",
+              "value": "finance"
+            },
+            {
+              "name": "lang",
+              "value": "en"
+            },
+            {
+              "name": "apikey",
+              "value": "YOUR_GNEWS_API_KEY"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "2aaa677c-a08a-5720-8468-bac7a2dabcd8",
+      "name": "Get GNews articles",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -176,
+        -16
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://newsapi.org/v2/everything",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "q",
+              "value": "finance"
+            },
+            {
+              "name": "language",
+              "value": "en"
+            },
+            {
+              "name": "sortBy",
+              "value": "publishedAt"
+            },
+            {
+              "name": "pageSize",
+              "value": "20"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Key",
+              "value": "YOUR_NEWSAPI_KEY"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "cea09ee9-5dc7-55b1-8b54-44eec9cc216d",
+      "name": "Get NewsAPI articles",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -176,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 10
+            }
+          ]
+        }
+      },
+      "id": "7b155b7f-b457-5c7c-88ed-b82cf696cc91",
+      "name": "Trigger Every Day at 10am",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -624,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Get the Most Recent Articles",
+        "height": 540,
+        "width": 640
+      },
+      "id": "49d8755b-f223-575c-bc16-74a375882eab",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -320,
+        -112
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Create Summarizon & Send via Telegram",
+        "height": 540,
+        "width": 720,
+        "color": 4
+      },
+      "id": "2eb92852-aceb-5929-bd5b-57fbeed4e41b",
+      "name": "Sticky Note1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        592,
+        -112
+      ]
+    }
+  ],
+  "connections": {
+    "GPT-4.1 Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI News Summarizer",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge GNews & NewsAPI": {
+      "main": [
+        [
+          {
+            "node": "AI News Summarizer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Map to articles": {
+      "main": [
+        [
+          {
+            "node": "Merge GNews & NewsAPI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Map to articles1": {
+      "main": [
+        [
+          {
+            "node": "Merge GNews & NewsAPI",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "AI News Summarizer": {
+      "main": [
+        [
+          {
+            "node": "Send summary to Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get GNews articles": {
+      "main": [
+        [
+          {
+            "node": "Map to articles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get NewsAPI articles": {
+      "main": [
+        [
+          {
+            "node": "Map to articles1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger Every Day at 10am": {
+      "main": [
+        [
+          {
+            "node": "Get GNews articles",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get NewsAPI articles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

@@ -1,0 +1,279 @@
+{
+  "name": "07 - Daily Meeting Remider",
+  "nodes": [
+    {
+      "parameters": {
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_EMAIL@gmail.com"
+        },
+        "returnAll": true,
+        "options": {
+          "timeMin": "={{ $today }}",
+          "timeMax": "={{ $today.plus({ days: 1 }) }}",
+          "singleEvents": true,
+          "timeZone": {
+            "__rl": true,
+            "value": "Asia/Tehran",
+            "mode": "list",
+            "cachedResultName": "Asia/Tehran"
+          }
+        }
+      },
+      "id": "6c25ac79-698a-5fe0-b44b-f9224b19be27",
+      "name": "Get meetings for today",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1,
+      "position": [
+        272,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 6
+            }
+          ]
+        }
+      },
+      "id": "0c9131eb-1452-5611-b172-29a7051e3e2f",
+      "name": "Every morning @ 6",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -32,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "keepOnlySet": true,
+        "values": {
+          "string": [
+            {
+              "name": "Name",
+              "value": "={{ $json.summary }}"
+            },
+            {
+              "name": "Time",
+              "value": "={{ $json.start }}"
+            },
+            {
+              "name": "Guests",
+              "value": "={{ $json.attendees }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "afd1cb92-76b1-57cd-8601-7033ebad75ec",
+      "name": "Set",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [
+        544,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "let message = \"*Your meetings today are:* \\n\";\n\nfor (const item of $input.all()) {\n  const time = new Date(item.json.Time.dateTime);\n  const formattedTime = new Intl.DateTimeFormat('fa-IR', {\n    hour: 'numeric',\n    minute: 'numeric',\n    timeZone: item.json.Time.timeZone\n  }).format(time);\n\n  message += `* ${item.json.Name} | ${formattedTime}\\n`;\n\n  if (item.json.Guests && item.json.Guests.length > 0) {\n    message += ' - ';\n    item.json.Guests.forEach((guest, index) => {\n      message += `${guest.email}${index < item.json.Guests.length - 1 ? ', ' : ''}`;\n    });\n    message += '\\n';\n  } else {\n    message += ' ;- No guests\\n';\n  }\n}\n\nreturn [{ json: { message } }];\n"
+      },
+      "id": "c47009b8-bec4-52b2-93a0-3158340aa646",
+      "name": "Format Meetings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        816,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## This workflow \nprovides a convenient and automated way to stay on top of your daily meetings and improve your personal productivity.\n\n\n",
+        "height": 770,
+        "width": 1720,
+        "color": 7
+      },
+      "id": "f27d0adf-3f09-533d-a3f9-81257c2f4b3b",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -192,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## setup:\n###    - Google Calendar connected to n8n\n###    - A Telegram bot created and connected to n8n\n###    - Your Telegram user ID specified",
+        "height": 151.60560223016907,
+        "width": 430.6727493433055
+      },
+      "id": "e27f6a0d-a792-5e35-a45f-163cd185b4c7",
+      "name": "Sticky Note2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -160,
+        64
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ $json.output }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "dfdfdf6d-6ce6-53b9-bc63-bb4ba16d82a8",
+      "name": "Send a text message",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.1,
+      "position": [
+        1360,
+        304
+      ],
+      "webhookId": "33b14a8f-0448-5b5f-8572-9d0c2c432dcd"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.message }}",
+        "options": {
+          "systemMessage": "تو یک منشی هوشمند هستی. وظیفه‌ات این است که امروز و فردا را در تقویم‌های مشخص بررسی کنی، همه رویدادها را جمع‌آوری، مرتب‌سازی و خلاصه فارسی ارسال کنی.\nقواعد:\nبازهٔ زمانی: از شروع امروز تا پایان امروز (Asia/Tehran).\nاز همهٔ تقویم‌ها (لیست داده‌شده) بخوان؛ رویدادهای تکراری یا هم‌پوشان را ادغام نکن؛ فقط مرتب کن.\nترتیب بر اساس زمان شروع (اول زودترها).\nاگر هیچ رویدادی نبود: «امروز جلسه‌ای ثبت نشده است.»\nخروجی فقط متن فارسی تمیز باشد (بدون کد و بدون نشانه‌گذاری مشکل‌ساز).\nاگر داده‌ای ناقص بود (مثلاً timeZone یا attendees)، با مقدار امن/جایگزین نمایش بده و خروجی را متوقف نکن.\n\nمتن خروجی رو تمیز و هر ایونت رو با فاصله برام بنویس"
+        }
+      },
+      "id": "b4ef9501-2fab-5ce2-9566-5c5af5500e16",
+      "name": "AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        1040,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1-mini"
+        },
+        "options": {}
+      },
+      "id": "9798aed5-4f74-5e97-b0b2-d939885125c3",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        896,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Format Meetings').item.json.message }}"
+      },
+      "id": "63f6da40-4215-5203-a289-84374f9292db",
+      "name": "Simple Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        1136,
+        528
+      ]
+    }
+  ],
+  "connections": {
+    "Set": {
+      "main": [
+        [
+          {
+            "node": "Format Meetings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every morning @ 6": {
+      "main": [
+        [
+          {
+            "node": "Get meetings for today",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get meetings for today": {
+      "main": [
+        [
+          {
+            "node": "Set",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Meetings": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Tehran"
+  },
+  "pinData": {}
+}

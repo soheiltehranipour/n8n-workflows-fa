@@ -1,0 +1,360 @@
+{
+  "name": "Price Drop Detector",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 30
+            }
+          ]
+        }
+      },
+      "id": "ff1d2077-9583-5902-810b-70999050d4bc",
+      "name": "Trigger Every 30 Min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        16,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gid=0",
+          "cachedResultName": "Sheet1"
+        },
+        "options": {}
+      },
+      "id": "ab178fc4-126e-506f-aea7-55a58893c893",
+      "name": "Read All Products from Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "position": [
+        224,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ─────────────────────────────────────────────────────────────\n// Price Drop Detector\n// Reads all rows, groups by Product Name, finds the two most\n// recent Price After values, and flags drops >= 10%.\n// ─────────────────────────────────────────────────────────────\n\nconst rows = $input.all().map(i => i.json);\n\n// Group rows by Product Name (keep insertion order = time order)\nconst byProduct = {};\nfor (const row of rows) {\n  const name = (row['Product Name'] || '').trim();\n  if (!name) continue;\n  if (!byProduct[name]) byProduct[name] = [];\n  byProduct[name].push(row);\n}\n\nconst drops = [];\n\nfor (const [name, entries] of Object.entries(byProduct)) {\n  if (entries.length < 2) continue; // need at least 2 data points\n\n  // Most recent two entries\n  const latest   = entries[entries.length - 1];\n  const previous = entries[entries.length - 2];\n\n  const priceNow  = Number(String(latest['Price After']  || '').replace(/[^0-9]/g, ''));\n  const pricePrev = Number(String(previous['Price After'] || '').replace(/[^0-9]/g, ''));\n\n  if (!priceNow || !pricePrev || priceNow >= pricePrev) continue;\n\n  const dropPercent = Math.round(((pricePrev - priceNow) / pricePrev) * 100);\n  const dropAmount  = pricePrev - priceNow;\n\n  if (dropPercent < 10) continue; // only meaningful drops\n\n  drops.push({\n    productName:    name,\n    priceNow,\n    pricePrev,\n    dropPercent,\n    dropAmount,\n    discountBadge:  latest['Percentage Off'] || null,\n    url:            latest['URL'] || ''\n  });\n}\n\n// Sort by biggest drop first\ndrops.sort((a, b) => b.dropPercent - a.dropPercent);\n\nif (drops.length === 0) {\n  return [{ json: { hasDrops: false, drops: [], count: 0 } }];\n}\n\nreturn [{ json: { hasDrops: true, drops, count: drops.length } }];"
+      },
+      "id": "4edde0bf-2d24-5932-87b2-487847f24822",
+      "name": "Compare Prices & Detect Drops",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        464,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "has-drops-cond",
+              "leftValue": "={{ $json.hasDrops }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "466db24e-b422-53cd-86b6-cc6f4e0b6567",
+      "name": "Any Drops >= 10%?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        704,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are a deals analyst. Here are today's price drops on Khanoumi (Iranian e-commerce):\n\n{{ JSON.stringify($json.drops, null, 2) }}\n\nWrite these FOUR outputs:\n\n1. TELEGRAM (max 300 chars, emoji-heavy, Persian-friendly, mention top 3 deals)\n2. EMAIL_SUBJECT (max 60 chars, urgent but not spammy)\n3. EMAIL_BODY (HTML format, list ALL {{ $json.count }} deals as a table with columns: Product | Was | Now | Drop%)\n4. DRIVE_LOG (plain text, one line per product: [timestamp] ProductName | Was: X | Now: Y | Drop: Z%)\n\nReturn ONLY valid JSON in this exact shape:\n{\n  \"telegram\": \"...\",\n  \"emailSubject\": \"...\",\n  \"emailBody\": \"...\",\n  \"driveLog\": \"...\"\n}",
+        "options": {
+          "systemMessage": "Return only valid JSON. No markdown fences, no extra text. All prices in Toman (Iranian currency). Write the unit as تومان."
+        }
+      },
+      "id": "1ebfbc79-4a80-5c50-9daf-b4a1df633e2f",
+      "name": "AI: Write Alert Copy",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.8,
+      "position": [
+        976,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1",
+          "cachedResultName": "gpt-4.1"
+        },
+        "options": {}
+      },
+      "id": "005e009b-567c-5338-aa66-0bab8b9544f7",
+      "name": "GPT-4.1 Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        976,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse AI JSON output safely\nconst raw = $input.first().json.output || '';\nlet parsed;\ntry {\n  const clean = raw.replace(/```json|```/g, '').trim();\n  parsed = JSON.parse(clean);\n} catch(e) {\n  parsed = {\n    telegram: '⚠️ Price drop alert! Check Khanoumi for deals.',\n    emailSubject: 'Khanoumi Price Drops Detected',\n    emailBody: '<p>Price drops detected. Please check the sheet.</p>',\n    driveLog: `[${new Date().toISOString()}] Parse error – check raw output`\n  };\n}\n\nreturn [{ json: {\n  ...parsed,\n  timestamp: new Date().toISOString(),\n  dropCount: $input.first().json.drops?.length || 0\n} }];"
+      },
+      "id": "71eea45a-eea6-5003-a0f5-9d8088b595eb",
+      "name": "Parse AI Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1216,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ $json.telegram }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "4c9ba168-9bc0-53bf-9255-d8c71bab39f5",
+      "name": "Send Telegram Alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1472,
+        192
+      ],
+      "webhookId": "0ad5b72e-938b-5418-80bd-4084c4bad2fe"
+    },
+    {
+      "parameters": {
+        "sendTo": "YOUR_EMAIL@gmail.com",
+        "subject": "={{ $json.emailSubject }}",
+        "message": "={{ $json.emailBody }}",
+        "options": {}
+      },
+      "id": "7f20e6cc-546c-5f4a-966b-0a156474bf03",
+      "name": "Send Gmail Digest",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1472,
+        384
+      ],
+      "webhookId": "04a9f326-9ae2-5c5e-9ac3-e956e2fec46a"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentURL": "YOUR_GOOGLE_DOC_ID",
+        "actionsUi": {
+          "actionFields": [
+            {
+              "action": "insert",
+              "text": "={{ $json.driveLog }}\n"
+            }
+          ]
+        }
+      },
+      "id": "1ba610dd-599e-5444-9059-afe60c3ba093",
+      "name": "Append to Google Drive Log",
+      "type": "n8n-nodes-base.googleDocs",
+      "typeVersion": 2,
+      "position": [
+        1472,
+        592
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 📦 FEEDS FROM: 08-website-extractor\nThis workflow is the CONSUMER of the data\nthat the scraper workflow writes every 30 min.\n\n🔑 Same Google Sheet ID — just reading, not writing.\n\nTeaching Point:\n→ Agents don't have to scrape their own data\n→ Separation of concerns: collect vs. analyze",
+        "height": 380,
+        "width": 500,
+        "color": 6
+      },
+      "id": "77801423-2f7d-54c3-8c39-5750ab6eab0a",
+      "name": "Note: Feeds From",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -96,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 🔍 STEP 2 — Price Comparison Logic\nCode node groups rows by Product Name,\nfinds the 2 most recent prices,\ncalculates drop % and absolute savings.\n\n🔑 Teaching Points:\n→ Time-series comparison in plain JS\n→ 10% threshold filters noise\n→ Sort by biggest drop first",
+        "height": 380,
+        "width": 500,
+        "color": 3
+      },
+      "id": "ecf278ad-236a-57a4-963f-0ea4877d0a6d",
+      "name": "Note: Compare",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        352,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 🤖 STEP 3 — AI Writes for 3 Channels\nOne prompt → four outputs in one JSON:\n- Telegram copy (emoji, short, punchy)\n- Email subject line\n- Email HTML body (table format)\n- Drive log entry (plain text audit)\n\n🔑 Teaching Points:\n→ Multi-format output from one AI call\n→ Parse JSON safely with try/catch\n→ Each channel has different constraints",
+        "height": 380,
+        "width": 500,
+        "color": 4
+      },
+      "id": "413c7478-184a-5f0c-89ac-d8e8dcf99680",
+      "name": "Note: AI",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        864,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 📤 STEP 4 — Three Output Channels\nAll three fire in PARALLEL after Parse:\n\n📱 Telegram → instant push notification\n📧 Gmail    → formatted HTML digest email\n📄 Drive    → append to running log doc\n\n🔑 Teaching Points:\n→ Fan-out pattern (one → many)\n→ Telegram = speed, Email = richness,\n   Drive = audit trail\n→ Each serves a different audience/purpose",
+        "height": 380,
+        "width": 500,
+        "color": 5
+      },
+      "id": "56fb31b9-07bb-5277-b9a2-adbabacd744f",
+      "name": "Note: Output",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1376,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Trigger Every 30 Min": {
+      "main": [
+        [
+          {
+            "node": "Read All Products from Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read All Products from Sheets": {
+      "main": [
+        [
+          {
+            "node": "Compare Prices & Detect Drops",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compare Prices & Detect Drops": {
+      "main": [
+        [
+          {
+            "node": "Any Drops >= 10%?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any Drops >= 10%?": {
+      "main": [
+        [
+          {
+            "node": "AI: Write Alert Copy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GPT-4.1 Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI: Write Alert Copy",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI: Write Alert Copy": {
+      "main": [
+        [
+          {
+            "node": "Parse AI Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse AI Output": {
+      "main": [
+        [
+          {
+            "node": "Send Telegram Alert",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send Gmail Digest",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Append to Google Drive Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

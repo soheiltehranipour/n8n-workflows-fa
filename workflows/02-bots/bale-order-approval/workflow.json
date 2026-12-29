@@ -1,0 +1,151 @@
+{
+  "name": "Bale order approval",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "new-order",
+        "authentication": "headerAuth",
+        "options": {}
+      },
+      "id": "a7f429d2-6746-5d8e-abca-99b6f72c4f1f",
+      "name": "New order",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        -100
+      ],
+      "webhookId": "5dd1b794-3d79-5108-b098-1c3b794e044f"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "bale-CHANGE-ME",
+        "options": {}
+      },
+      "id": "44ca2f83-ee22-5a5f-b5d9-b34c27598ad1",
+      "name": "Bale updates",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        100
+      ],
+      "webhookId": "ffdf2e7e-797e-5ce5-8a8b-db4b084e2aaf"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "k0",
+              "name": "token",
+              "value": "YOUR_BALE_TOKEN",
+              "type": "string"
+            },
+            {
+              "id": "k1",
+              "name": "managerChatId",
+              "value": "YOUR_CHAT_ID",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "f53a5f70-45c2-5e18-b55d-d06a23c23f0e",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// One item out = one call to the Bale API: { method, payload }\nconst input = $input.first().json;\nconst b = input.body || {};\nconst manager = String(input.managerChatId);\nconst fa = (v) => String(v).replace(/\\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]);\nconst latin = (v) => String(v).replace(/[۰-۹٠-٩]/g, (d) => d.charCodeAt(0) & 15);\nconst call = (method, payload) => ({ json: { method, payload } });\n\n// 1) New order: accepted only from the webhook protected by Header Auth\nif ($('New order').isExecuted) {\n  const id = latin(b.order_id || '').replace(/[^\\w-]/g, '').slice(0, 30);\n  const total = Number(latin(b.total || '').replace(/[,٬\\s]/g, ''));\n  if (!id || !(total >= 0)) throw new Error('order_id or total is not valid');\n  return [call('sendMessage', {\n    chat_id: manager,\n    text: 'سفارش ' + fa(id) + '\\nمشتری: ' + (b.customer || 'نامشخص') + '\\nمبلغ: ' + fa(total.toLocaleString('en-US')) + ' تومان',\n    reply_markup: { inline_keyboard: [[\n      { text: 'تأیید', callback_data: 'ok:' + id },\n      { text: 'رد', callback_data: 'no:' + id }\n    ]] }\n  })];\n}\n// 2) Button pressed in Bale\nif (b.callback_query) {\n  const q = b.callback_query;\n  if (String(q.message.chat.id) !== manager)\n    return [call('answerCallbackQuery', { callback_query_id: q.id, text: 'اجازه این کار را ندارید.' })];\n  const [action, id] = q.data.split(':');\n  const label = action === 'ok' ? 'تأیید شد' : 'رد شد';\n  return [\n    call('answerCallbackQuery', { callback_query_id: q.id, text: label }),\n    call('editMessageText', { chat_id: q.message.chat.id, message_id: q.message.message_id,\n      text: 'سفارش ' + fa(id) + ' ' + label + ' (' + q.from.first_name + ')' })\n  ];\n}\n// 3) /start: tell the user their chat_id\nif (b.message && String(b.message.text || '').startsWith('/start'))\n  return [call('sendMessage', { chat_id: b.message.chat.id, text: 'شناسه این گفتگو: ' + b.message.chat.id })];\nreturn [];   // ignore everything else"
+      },
+      "id": "c47024f9-2d00-58c1-a518-5cac61baa1a1",
+      "name": "Decide",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://tapi.bale.ai/bot{{ $(\"Config\").first().json.token }}/{{ $json.method }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "fe03971e-9131-5b24-8a46-fc91347b33f9",
+      "name": "Call Bale",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "New order": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bale updates": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide": {
+      "main": [
+        [
+          {
+            "node": "Call Bale",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
